@@ -30,11 +30,8 @@ let
       ''iifname != "lo" iifname != "ve-*" ip daddr ${c.lan.address} ip saddr ${privateRanges} ${dnat c p}''
     ) c.lan.ports;
 
-  output = c: lib.concatMapStringsSep "\n" (p: "ip daddr ${c.lan.address} ${dnat c p}") c.lan.ports;
-
-  # The drop keeps the host's own services, such as SSH, off this address. The output chain
-  # covers the host itself, whose traffic to its own address skips prerouting.
-  table = name: c: {
+  # The drop keeps the host's own services, such as SSH, off this address.
+  table = c: {
     family = "ip";
     content = ''
       chain prerouting {
@@ -43,18 +40,10 @@ let
         ${prerouting c}
       }
 
-      ${lib.optionalString c.lan.fromHost ''
-        chain output {
-          type nat hook output priority dstnat; policy accept;
-
-          ${output c}
-        }
-      ''}
       chain input {
         type filter hook input priority filter - 1; policy accept;
 
-        ${lib.optionalString c.lan.fromHost "# Its replies to the host come back on ve-${name}."}
-        iifname != "lo" ${lib.optionalString c.lan.fromHost "ct state != { established, related } "}ip daddr ${c.lan.address} drop
+        iifname != "lo" ip daddr ${c.lan.address} drop
       }
     '';
   };
@@ -116,12 +105,6 @@ in
               default = [ ];
               description = "What the address forwards to the container, and only to clients on private ranges.";
             };
-
-            fromHost = lib.mkOption {
-              type = lib.types.bool;
-              default = false;
-              description = "Let the host itself reach the container on the address too.";
-            };
           };
 
           config.config.container.lanAddress = config.lan.address;
@@ -157,7 +140,7 @@ in
       }) exposed;
 
       networking.nftables.tables = lib.mapAttrs' (
-        name: c: lib.nameValuePair "${name}-dnat" (table name c)
+        name: c: lib.nameValuePair "${name}-dnat" (table c)
       ) exposed;
     }
   ];

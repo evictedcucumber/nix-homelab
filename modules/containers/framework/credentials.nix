@@ -17,10 +17,9 @@ in
             description = "Names of sops secrets to load into the container, under the same names.";
           };
 
-          config = {
-            extraFlags = map (id: "--load-credential=${id}:${host.sops.secrets.${id}.path}") config.credentials;
-            config.container = { inherit (config) credentials; };
-          };
+          config.extraFlags = map (
+            id: "--load-credential=${id}:${host.sops.secrets.${id}.path}"
+          ) config.credentials;
         }
       )
     );
