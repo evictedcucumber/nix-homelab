@@ -18,11 +18,6 @@ let
     config = { };
   };
 
-  monitoredContainer = address: {
-    localAddress = address;
-    config.imports = [ ../../modules/containers/guest/monitoring.nix ];
-  };
-
   # Fails when no failing assertion contains `expect`, or when `expect` is null and any does.
   mkCase =
     name: host: modules: expect:
@@ -140,30 +135,19 @@ let
     (mkCase "pihole's LAN address not on an interface" d [
       { containers.pihole.lan.address = lib.mkForce "172.16.9.9"; }
     ] "containers.pihole.lan.address")
-    (mkCase "grafana's LAN address not on an interface" d [
-      { containers.grafana.lan.address = lib.mkForce "172.16.9.9"; }
-    ] "containers.grafana.lan.address")
-    (mkCase "ntfy's LAN address not on an interface" d [
-      { containers.ntfy.lan.address = lib.mkForce "172.16.9.9"; }
-    ] "containers.ntfy.lan.address")
     (mkCase "container hostNumber shared" d [
-      { containers.ntfy.lan.hostNumber = lib.mkForce 3; }
+      {
+        containers.web = container "10.233.0.20" // {
+          lan.hostNumber = 3;
+        };
+      }
     ] "share lan.hostNumber")
     (mkCase "container hostNumber equal to the host's" d [
-      { containers.ntfy.lan.hostNumber = lib.mkForce 2; }
+      { containers.pihole.lan.hostNumber = lib.mkForce 2; }
     ] "is the host's own or the gateway's")
     (mkCase "allowFrom naming a missing container" d [
       { containers.pihole.config.containerFirewall.allowFrom.missing = [ 80 ]; }
     ] "allowFrom")
-
-    (mkCase "container names with one Alloy component name" d [
-      {
-        containers = {
-          "a-b" = monitoredContainer "10.233.0.20";
-          "a_b" = monitoredContainer "10.233.0.21";
-        };
-      }
-    ] "same Alloy component name")
   ];
 
   bad = lib.filter (c: !c.ok) cases;

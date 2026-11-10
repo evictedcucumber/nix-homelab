@@ -27,7 +27,6 @@
     };
 
     config.imports = [
-      ../guest/monitoring.nix
       ./ftl.nix
     ];
   };

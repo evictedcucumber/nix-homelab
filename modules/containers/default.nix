@@ -2,8 +2,6 @@
 # it an address.
 {
   imports = [
-    ./grafana
-    ./ntfy
     ./pihole
   ];
 }

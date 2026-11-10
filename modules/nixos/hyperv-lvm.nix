@@ -88,7 +88,7 @@ in
             mountpoint = "/var/log";
             mountOptions = noExec;
           };
-          # Own volume so Loki can't fill /var. Container roots run setuid programs.
+          # Own volume, so containers can't fill /var. Container roots run setuid programs.
           containers = {
             size = "64G";
             mountpoint = "/var/lib/nixos-containers";
@@ -115,7 +115,7 @@ in
     };
   };
 
-  # mdmonitor needs somewhere to report to. A degraded array also raises a Grafana alert.
+  # mdmonitor needs somewhere to report to.
   boot.swraid.mdadmConf = "PROGRAM ${pkgs.writeShellScript "mdadm-event" ''
     ${pkgs.util-linux}/bin/logger -t mdadm -p daemon.warning "$1 on $2 $3"
   ''}";

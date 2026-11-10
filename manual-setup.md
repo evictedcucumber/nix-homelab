@@ -1,6 +1,6 @@
 # Manual setup
 
-Everything only a person can do: passwords, keys, backups, installs and the phone. Work
+Everything only a person can do: passwords, keys, backups and installs. Work
 down the list. The [README](README.md) explains how each part works.
 
 Commands run from the repo root, in the dev shell, on the control node unless a step says
@@ -12,7 +12,6 @@ otherwise. Each step starts with **On:**, naming where it runs:
 | **Windows**      | The Windows PC with Hyper-V: a UAC prompt, or Hyper-V Manager                    |
 | **Host**         | A shell on the host: SSH in as `captain` from the control node, or its console    |
 | **Host console** | A VM's console in Hyper-V Manager                                                |
-| **Phone**        | The Android phone                                                               |
 
 **(NixOS-WSL)** marks control-node steps that only work from NixOS-WSL on the Hyper-V PC.
 A standalone NixOS control node can't manage any host yet. Hosts have no `nixos-rebuild`
@@ -156,8 +155,8 @@ Commit them. Run `just set-password <user>` again to change one, then deploy.
 
 **On:** control node.
 
-If `secrets/<host>.yaml` is missing, create it with random Pi-hole, Grafana and ntfy
-passwords, encrypted for the admin key only. It never replaces a file. `secrets/tcyclops.yaml` and
+If `secrets/<host>.yaml` is missing, create it with a random Pi-hole web
+password, encrypted for the admin key only. It never replaces a file. `secrets/tcyclops.yaml` and
 `secrets/dcyclops.yaml` already exist.
 
 ```bash
@@ -209,7 +208,7 @@ from a new ISO before its next deploy.
 or deploying to `tcyclops` or `dcyclops` needs NixOS-WSL.
 
 A new install has a new SSH host key, so it can't decrypt `secrets/<host>.yaml` yet, and
-its Pi-hole, Grafana and ntfy containers keep restarting until you rekey. `just deploy`
+its Pi-hole container keeps restarting until you rekey. `just deploy`
 refuses until it is done. Do this after every install, including `just vm rebuild`:
 
 ```bash
@@ -229,70 +228,24 @@ first.
 
 ### Move an existing host here
 
-**On:** control node, except step 6.
+**On:** control node, except step 5.
 
-Run the steps on the control node, except step 6, which is on the host console, in this
-order. Steps 3 and 4 need NixOS-WSL for a VM.
+Run the steps on the control node, except step 5, which is on the host console, in this
+order. Steps 2 and 3 need NixOS-WSL for a VM.
 
 1. Run `just set-password` for `captain` and `riley`, and commit. Evaluation fails without
    them.
-2. Optionally, keep Grafana's database readable: put the old key from
-   `/var/lib/nixos-containers/grafana/var/lib/grafana/secret-key` in `grafana-secret-key`
-   with `sops secrets/<host>.yaml`. A different key makes anything Grafana encrypted in its
-   database unreadable, which is only stored data-source and alert secrets. The ntfy
-   password is one, and is stored again at each start, so nothing is lost.
-3. `just secrets-rekey <host>`, then commit.
-4. `just deploy <host>`. The sudo prompt wants `captain`'s old password, because nothing is
-   activated yet. Pi-hole and Grafana restart, so DNS and the dashboards drop briefly.
-5. Afterwards, the Pi-hole and Grafana passwords are the sops ones, and `captain`'s sudo
+2. `just secrets-rekey <host>`, then commit.
+3. `just deploy <host>`. The sudo prompt wants `captain`'s old password, because nothing is
+   activated yet. Pi-hole restarts, so DNS drops briefly.
+4. Afterwards, the Pi-hole password is the sops one, and `captain`'s sudo
    password is the one from `users/captain.hash`.
-6. **On:** host. Delete what the old design left in the containers' state, which
+5. **On:** host. Delete what the old design left in the containers' state, which
    is now unused:
-   `pihole/var/lib/pihole/web-password.env` and
-   `grafana/var/lib/grafana/{admin-password,secret-key}` under
+   `pihole/var/lib/pihole/web-password.env` under
    `/var/lib/nixos-containers/`.
 
-## 4. Per phone
-
-Set up [ntfy](README.md#alerts-ntfy) alerts on Android, once per host. Steps 1 and 3 are on
-the phone, 2 and 4 on the control node (NixOS-WSL for `tcyclops` or `dcyclops`), and the
-fingerprint check in 3 on the host console:
-
-1. **On:** phone. Install the ntfy app.
-2. **On:** control node. Get the certificate and send it to the phone. It's public, but
-   only root can read it on the host, so this asks for `captain`'s sudo password:
-
-   ```bash
-   just ntfy-cert dcyclops > ntfy.pem
-   ```
-
-3. **On:** phone, then host console. In the app, open Settings, Advanced, Manage certificates and import `ntfy.pem` (needs
-   app 1.22.2 or newer). Compare the SHA-256 fingerprint it shows with the one printed on
-   the host's console by:
-
-   ```bash
-   sudo openssl x509 -noout -fingerprint -sha256 -in /var/lib/nixos-containers/ntfy/var/lib/private/ntfy-sh/tls.crt
-   ```
-
-   The certificate is made again when the address changes or it nears expiry, so import it
-   again then.
-4. **On:** control node. Print the password:
-
-   ```bash
-   sops -d --extract '["ntfy-phone-password"]' secrets/dcyclops.yaml
-   ```
-
-5. **On:** phone. Subscribe to topic `alerts` on the host's own ntfy address (see
-   [Service addresses](README.md#service-addresses)), such as `https://172.16.1.5` for
-   `dcyclops`, with user `phone` and that password.
-
-The VMs' addresses are behind the Hyper-V NAT switch, so a phone on the home Wi-Fi can't
-reach them as they are. On Windows, add a route on the PC and tell the router, or map the port
-on Windows with `netsh interface portproxy` to the address and give the phone the PC's
-address instead, which also changes what the certificate must say. The iOS app only gets
-alerts when it polls, which is delayed.
-
-## 5. Recurring
+## 4. Recurring
 
 | When                              | Where                                       | Do                                                                |
 | --------------------------------- | ------------------------------------------- | ----------------------------------------------------------------- |
@@ -306,22 +259,19 @@ alerts when it polls, which is delayed.
 
 **On:** control node.
 
-The keys are `pihole-web-password`, `grafana-admin-password`, `grafana-secret-key`,
-`ntfy-grafana-password` and `ntfy-phone-password`. Edit or read them with sops, then
-deploy. The affected containers restart on their own, and the new values replace the old
-ones:
+The only key is `pihole-web-password`. Edit or read it with sops, then
+deploy. The container restarts on its own, and the new value replaces the old one:
 
 ```bash
 sops secrets/dcyclops.yaml
 ```
 
 ```bash
-sops -d --extract '["grafana-admin-password"]' secrets/dcyclops.yaml
+sops -d --extract '["pihole-web-password"]' secrets/dcyclops.yaml
 ```
 
 Never keep a decrypted file in the repo. `.gitignore` blocks the usual names (`*.dec`,
-`*.decrypted`, `keys.txt`). Update the phone's password in the ntfy app after changing
-`ntfy-phone-password`.
+`*.decrypted`, `keys.txt`).
 
 ### After a compromise
 
@@ -332,7 +282,7 @@ reinstalling a compromised host, or if a key leaked, rekey, then change the valu
 `sops secrets/<host>.yaml` and deploy. If the backup signing key was used on an untrusted
 machine or leaked, replace it as in [Deploy signing key](#deploy-signing-key).
 
-## 6. Recovery
+## 5. Recovery
 
 ### Main signing key leaked or lost
 
@@ -395,4 +345,4 @@ everywhere:
 2. Replace the admin recipient (the first one) in `.sops.yaml` with its public key.
 3. Move the old `secrets/<host>.yaml` files aside and run `just secrets-init <host>` for
    each host.
-4. [Rekey](#rekey-and-deploy) each host, then deploy. Set the phone's ntfy password again.
+4. [Rekey](#rekey-and-deploy) each host, then deploy.

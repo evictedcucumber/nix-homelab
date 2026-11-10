@@ -46,7 +46,7 @@ run alongside them. Both labs use the same FQDNs, and only the Hyper-V VM names 
 | `manual-setup.md` | Checklist of the setup steps only a person can do                        |
 
 On a new machine, start with [`manual-setup.md`](manual-setup.md): passwords, keys,
-backups, installs and the phone. The hosts fail to evaluate until `users/captain.hash` and
+backups and installs. The hosts fail to evaluate until `users/captain.hash` and
 `users/riley.hash` exist.
 
 ## Development
@@ -79,7 +79,6 @@ Run `just` to list the recipes:
 | `just set-password <user>`             | Write a login password's hash to `users/`    |
 | `just secrets-init <host>`             | Create a host's secrets file, never replacing |
 | `just secrets-rekey <host>`            | Encrypt a host's secrets for its SSH host key |
-| `just ntfy-cert <host>`                | Print a host's ntfy certificate, to import into the phone |
 | `just signing-key`                     | Create the deploy signing key if missing     |
 | `just vulnix <host>`                   | Scan a host's closure for known CVEs         |
 | `just deploy <host>`                   | Build and activate, offering a needed reboot |
@@ -206,13 +205,11 @@ the WSL adapter.
 
 ### Service addresses
 
-Pi-hole, Grafana and ntfy each have an address of their own on the host's network:
+Pi-hole has an address of its own on the host's network:
 
-| Service              | Host number | `tcyclops`   | `dcyclops`   |
-| -------------------- | ----------- | ------------ | ------------ |
-| [Pi-hole](#pi-hole)  | 3           | `172.16.0.3` | `172.16.1.3` |
-| [Grafana](#logging)  | 4           | `172.16.0.4` | `172.16.1.4` |
-| [ntfy](#alerts-ntfy) | 5           | `172.16.0.5` | `172.16.1.5` |
+| Service             | Host number | `tcyclops`   | `dcyclops`   |
+| ------------------- | ----------- | ------------ | ------------ |
+| [Pi-hole](#pi-hole) | 3           | `172.16.0.3` | `172.16.1.3` |
 
 A host sets only its network, as `lan.prefix = "172.16.0";`, and gets its own address (`.2`),
 the gateway (`.1`) and each container's address from it. A container's module sets the last
@@ -258,8 +255,7 @@ renamed with `.hm-bak`. If a deploy fails on `home-manager-<user>.service`, chec
 and outbound NTP, NTS and DNS over TLS, plus their replies. Hosts can't start any other
 outbound connection, so everything reaches them by `just deploy` from the control node. IPv6 is off,
 and hosts don't answer ping. A host can also connect to its own [containers](#containers),
-and forwards inbound DNS and web traffic for one extra address to [Pi-hole](#pi-hole), and
-web traffic for others to [Grafana](#logging) and [ntfy](#alerts-ntfy).
+and forwards inbound DNS and web traffic for one extra address to [Pi-hole](#pi-hole).
 
 DNS goes from `systemd-resolved` to `dnsdist`, which sends it over TLS to Cloudflare, or
 to Quad9 while Cloudflare is down, and returns to Cloudflare when it recovers. There's no
@@ -296,24 +292,21 @@ The framework also adds options to each container, besides the NixOS ones:
 
 | Option                                | Effect                                                              |
 | ------------------------------------- | ------------------------------------------------------------------- |
-| `containers.<name>.lan`               | `address`, `ports` and `fromHost`: forwards ports from the host's network, in a `<name>-dnat` nftables table |
+| `containers.<name>.lan`               | `address` and `ports`: forwards ports from the host's network, in a `<name>-dnat` nftables table |
 | `containers.<name>.credentials`       | Sops secret ids, loaded into the container under the same names     |
 | `containers.<name>.restartAlways`     | Restarts the container when it stops, true by default               |
 
 Every container also imports `modules/containers/guest/base.nix`, which sets up its firewall,
-log retention and minimal profile. A container opts in to
-`guest/monitoring.nix` to have Alloy ship its journal, and to `guest/tls.nix` for a self-signed
-certificate.
+log retention and minimal profile.
 
 ### Adding a container
 
-1. Create `modules/containers/<name>/default.nix`, starting from an existing container such as `ntfy`.
+1. Create `modules/containers/<name>/default.nix`, starting from an existing container such as `pihole`.
 2. Pick an unused address in `10.233.0.0/24`, and set it as `localAddress`.
 3. Add the directory to the imports in `modules/containers/default.nix`.
 4. To reach it from the host's network, list its `lan.ports` and set
    `lan.hostNumber`, an unused last octet other than the host's (`2`) and the gateway's
    (`1`). A host with a `lan.prefix` then gets the address.
-5. Import `../guest/monitoring.nix` in its `config` to have its logs shipped.
 
 Each container has its own firewall, inside the container, which drops everything in and
 out, including DNS. Outbound traffic has to pass both that firewall and the host's, so
@@ -397,48 +390,10 @@ just update blocklist
 Then run `just deploy <host>`, which reloads it. Lists added in the web interface can't be
 downloaded either, for the same reason.
 
-## Logging
+## Logs
 
-`modules/containers/grafana/` runs Grafana, Loki and Prometheus on every host, in one container
-named `grafana` at `10.233.0.3`, because containers can't reach each other. Alloy runs on the
-host and sends its journal to Loki. The journal holds SSH and `sudo` logs
-and every service's output, and each line is labelled with the host, `unit`, `identifier`,
-`transport` and `level`.
-
-Every container in `containers` is picked up with no setup: Alloy also reads each one's journal
-from `/var/lib/nixos-containers/<name>/var/log/journal`, labelled with the host and
-`container`. The label comes from the config, not from the journal, which the container
-controls. Alloy also sends the state, restarts and tasks of every service on the host, which includes
-each container's (from `systemd`), and each container's CPU and memory (from cAdvisor) to
-Prometheus. Alloy restarts when a container starts with a
-journal newer than Alloy, such as on its first start, so it finds the new journal.
-
-Grafana is on its own address (see [Service addresses](#service-addresses)), and the host
-forwards TCP port 443 to it.
-
-The interface is at `https://172.16.0.4/`. Its certificate is self-signed, so browsers warn
-about it, and it's made again when the address changes. Sign in as `admin`. The password is
-`grafana-admin-password` in `secrets/<host>.yaml`, and the key that signs sessions and
-encrypts Grafana's database is `grafana-secret-key`. Every start sets the admin password
-again, even on an existing database, so a change made in the interface doesn't last. Read
-it with `sops -d --extract '["grafana-admin-password"]' secrets/<host>.yaml`.
-
-Loki is already the default data source, next to Prometheus. The Host logs dashboard shows
-failed SSH logins, `sudo` use, and errors by unit. The Containers
-dashboard shows each container's state, restarts, CPU, memory, tasks, log volume, errors and
-logs, for the hosts and containers picked at the top. Both come from this repo, so changes
-made in the interface don't last. To read logs, use Explore with a query such as:
-
-```logql
-{host="tcyclops", identifier="sudo"}
-```
-
-Loki keeps logs for 30 days. Nothing limits its size, only age, so check the disk if a
-service gets noisy. It's in `/var/lib/nixos-containers/grafana/var/lib/loki`. Prometheus
-also keeps 30 days, in `/var/lib/nixos-containers/grafana/var/lib/prometheus2`.
-
-Local logs are limited separately, so they can't fill the disk while Loki is down, or
-shrink what it has already stored:
+Logs stay on the host, so root on a host can erase that host's logs, and anything that wipes
+the host takes them too. Their size is limited, so they can't fill the disk:
 
 | Log | Limit |
 | --- | --- |
@@ -448,74 +403,7 @@ shrink what it has already stored:
 | Pi-hole's `/var/log/pihole` | `logrotate`, by date from nixpkgs, and sooner at 100 MB for `pihole.log` or 50 MB for `FTL.log` and `webserver.log` |
 
 `logrotate` runs hourly on each host and in each container, and `modules/nixos/log-retention.nix`
-turns it on and sets the journal limits. Grafana and Loki only log to their container's journal.
-
-Loki and Prometheus have no login, so a firewall rule on the host drops connections to their
-ports 3100 and 9090 from every user except `root` and `alloy` (UID 399). `alloy` can also
-pass through `/var/lib/nixos-containers`, by group, but not list it, to reach the journals.
-Alloy keeps its place in each journal in `/var/lib/alloy`, so after a restart it carries on from there, and if Loki is down it keeps
-retrying. Lines it's still holding in memory when it stops can be lost, such as when a host
-shuts down after the container. With no saved place, it starts 72 hours back.
-
-The logs are not copied off the host, so root on a host can erase that host's logs, and
-anything that wipes the host takes them too. Check it from the host:
-
-```bash
-sudo journalctl -u alloy
-sudo nixos-container run grafana -- journalctl -u loki -u grafana
-```
-
-## Alerts (ntfy)
-
-Grafana raises alerts and [ntfy](https://ntfy.sh) delivers them to a phone. Both run on every
-host, each in its own container, and each host alerts about itself. `modules/containers/ntfy/`
-runs ntfy in a container named `ntfy` at `10.233.0.4`, and `modules/containers/grafana/` provisions Grafana's
-contact point, notification policy, message template and rules, so nothing is set up in the
-interface. Grafana can still be used without ntfy: the alerts just have nowhere to go.
-
-Grafana posts to `http://10.233.0.4:8080/alerts?template=grafana`. That port is the only one
-Grafana's container can reach in another container, set with `containerFirewall.allowFrom`, and
-no other container reaches ntfy. The messages hold only the alert name, host, severity and a
-short summary, such as `warning on dcyclops: /var is over 85% full`, never log lines or links.
-
-| Alert | Metric | Fires when |
-| --- | --- | --- |
-| Filesystem almost full | `node_filesystem_avail_bytes`, `node_filesystem_size_bytes` | A filesystem has been over 85% full for 10 minutes |
-| Low memory | `node_memory_MemAvailable_bytes`, `node_memory_MemTotal_bytes` | Under 10% is available for 10 minutes |
-| Service failed | `node_systemd_unit_state` | A service has been `failed` for 2 minutes |
-| Service restarting | `node_systemd_service_restart_total` | A host service restarted three times in 15 minutes; `container@*` units count, services inside containers don't |
-| No metrics | `node_boot_time_seconds` | The host's metrics are missing for 10 minutes, which means Alloy or Prometheus is down |
-
-The systemd rules see the host's units, including each `container@<name>.service`, but not the
-services running inside the containers. Grafana can't tell you it's down itself, and neither can
-ntfy, so a dead Grafana or ntfy is silent. `severity=critical` alerts reach the phone with high
-priority, the rest with the default.
-
-ntfy is on its own address (see [Service addresses](#service-addresses)), and the host
-forwards TCP port 443 to it over TLS. The certificate is self-signed, made when ntfy first
-starts, and again when the address changes or 30 days before it expires.
-
-Access is denied unless granted. Two users exist, with passwords from `secrets/<host>.yaml`: `grafana`
-(`ntfy-grafana-password`) can only publish to the `alerts` topic, and `phone`
-(`ntfy-phone-password`) can only read it. The web app and attachments are off. At every start ntfy
-hashes the passwords from the container's credentials and gets its users that way, so neither a
-password nor a hash is in the Nix store, and it refuses to start if one is empty. A changed password
-applies once you deploy.
-
-**Phone setup.** The steps for Android are in
-[`manual-setup.md`](manual-setup.md#4-per-phone). ntfy has no way out, so it can't use
-`ntfy.sh` to wake an iOS device, and the iOS app only gets alerts when it polls, which is
-delayed. Android holds a connection to the server open instead, so it needs the phone to
-reach the address. The VMs' addresses are behind the Hyper-V NAT switch (see
-[Networking](#networking)), so a phone on the home Wi-Fi needs a route or port mapping to
-reach them.
-
-Check it from the host:
-
-```bash
-sudo nixos-container run ntfy -- journalctl -u ntfy-sh
-sudo nixos-container run grafana -- journalctl -u grafana | grep -i alert
-```
+turns it on and sets the journal limits.
 
 ## Setting up hosts
 
@@ -530,7 +418,7 @@ runs the Hyper-V daemons. The script stops if any of that isn't in place.
 `tcyclops` and `dcyclops` each get a 512 GB system disk for the OS, configuration and
 service data, and two 8 TB data disks mirrored (RAID 1) into one 8 TB array mounted at
 `/srv/media` for images, videos, ISOs and other large files. Members of the `media` group
-(`captain` and `riley`) can write there, and Grafana alerts if the array loses a disk. All
+(`captain` and `riley`) can write there, and a degraded array shows in the journal from `mdadm`. All
 disks are dynamic VHDX files, so they only take the space the guest has written. The script
 adds missing data disks to an existing VM, never resizes its system disk, and stops if the VM
 has any other disk attached.
@@ -558,7 +446,7 @@ Nothing secret is in the Nix store as plaintext, and no password is set by hand.
 | What | Where | How it reaches the host |
 | --- | --- | --- |
 | `captain` and `riley` login passwords | `users/<name>.hash`, yescrypt, in git | `hashedPassword` in `modules/nixos/common.nix` |
-| Grafana admin password and secret key, ntfy passwords, Pi-hole web password | `secrets/<host>.yaml`, encrypted with sops | sops-nix decrypts them on the host, and a systemd credential carries each into its [container](#containers) |
+| Pi-hole web password | `secrets/<host>.yaml`, encrypted with sops | sops-nix decrypts it on the host, and a systemd credential carries it into its [container](#containers) |
 
 **Keys.** Each host decrypts with an age key derived from its SSH host key
 (`/etc/ssh/ssh_host_ed25519_key`), which never leaves it. You edit with the admin age key
@@ -580,7 +468,7 @@ replace the old ones, because every start sets them again. No decrypted file bel
 the repo, and `.gitignore` blocks the usual names (`*.dec`, `*.decrypted`, `keys.txt`).
 
 **After a reinstall.** A new install has a new host key, which can't decrypt anything yet,
-so its Pi-hole, Grafana and ntfy containers fail and restart until you rekey.
+so its Pi-hole container fails and restarts until you rekey.
 `just secrets-rekey <host>` fetches the host's public key over SSH, shows its fingerprint
 and asks you to confirm it matches `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on
 the host's console, because a first connection can't prove whose key it is. It then
@@ -605,7 +493,7 @@ Set `TEST_BASE` to compare with another branch.
 | ------------------------------------------ | ------------------- | -------------------------- |
 | `checks.x86_64-linux.eval`                 | Seconds             | A Nix file changed         |
 | Build `dcyclops`, `tcyclops`               | Only what changed   | A Nix file changed         |
-| `container-isolation`, `logging`, `pihole` | Under a minute each | A Nix file changed         |
+| `container-isolation`, `pihole`            | Under a minute each | A Nix file changed         |
 | `nix-signing`, in QEMU                     | About a minute      | A Nix file changed         |
 | `boot`, in QEMU                            | About a minute      | Its inputs changed, below  |
 
@@ -620,7 +508,7 @@ matching assertion fails, and that no real host fails any. It needs no VM or KVM
 Name tests to run only those, whether anything changed or not:
 
 ```bash
-just test boot logging
+just test boot pihole
 ```
 
 `boot` only boots `dcyclops`, and QEMU skips its bootloader, so a change to only another

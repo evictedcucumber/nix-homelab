@@ -12,7 +12,7 @@ in
       type = lib.types.attrsOf (lib.types.listOf lib.types.port);
       default = { };
       example = {
-        grafana = [ 8080 ];
+        web = [ 8080 ];
       };
       description = "TCP ports other containers, by name, can connect to. Opens them here, and the host forwards only these, from only those containers.";
     };

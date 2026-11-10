@@ -8,7 +8,6 @@
   nodes.machine = {
     # Boot is all this checks, and they're slow without KVM.
     containers = {
-      grafana.autoStart = false;
       pihole.autoStart = false;
     };
     virtualisation = {
