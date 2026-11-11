@@ -9,6 +9,10 @@ let
   subnet = "${prefix}.0/24";
   hostAddress = "${prefix}.1";
 
+  # Idmapped, so files keep their in-container UIDs on disk. Otherwise nspawn could fall back to
+  # chowning the container's files, and the data directory's owner wouldn't be the one it expects.
+  ownershipFlag = "--private-users-ownership=map";
+
   containers = lib.attrValues config.containers;
   addresses = map (c: c.localAddress) containers;
 
@@ -57,6 +61,7 @@ in
           config = {
             privateNetwork = true;
             privateUsers = "pick";
+            extraFlags = [ ownershipFlag ];
             autoStart = lib.mkDefault true;
             inherit hostAddress;
 
@@ -99,7 +104,7 @@ in
           && c.extraVeths == { }
           && c.additionalCapabilities == [ ]
           && !lib.any (lib.hasPrefix "--network-") c.extraFlags
-          && !lib.any (lib.hasPrefix "--private-") c.extraFlags
+          && !lib.any (lib.hasPrefix "--private-") (lib.remove ownershipFlag c.extraFlags)
           && !lib.any (lib.hasPrefix "--capability") c.extraFlags
         ) containers;
         message = "Containers keep their private network and user namespace, and only get their ve-<name> interface, because the host's rules don't cover anything else.";
