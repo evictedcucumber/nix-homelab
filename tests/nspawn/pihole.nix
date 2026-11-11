@@ -28,6 +28,16 @@ in
     with subtest("the web interface answers over TLS"):
         machine.wait_until_succeeds("curl -skf --max-time 5 https://${address}/admin/ -o /dev/null", timeout=120)
 
+    # The sandbox can't give the container a user namespace, so the owneridmap bind isn't made here
+    # and FTL's data stays under the container's root, which only the in-container UID shows.
+    with subtest("the host and container users own their directories"):
+        assert machine.succeed("stat -c %u:%g /var/lib/pihole").strip() == "3000:3000"
+        root = "/var/lib/nixos-containers/pihole"
+        assert machine.succeed(f"stat -c %u:%g:%a {root}/var/lib/pihole").strip() == "1000:1000:700"
+        machine.wait_until_succeeds(f"test -e {root}/var/lib/pihole/gravity.db", timeout=60)
+        assert machine.succeed(f"stat -c %u:%g {root}/var/lib/pihole/gravity.db").strip() == "1000:1000"
+        assert machine.succeed("ps -o uid= -C pihole-FTL").split() == ["1000"]
+
     # The password sops decrypted on the host, which the container got as a credential.
     password = machine.succeed("cat /run/secrets/pihole-web-password")
     assert password

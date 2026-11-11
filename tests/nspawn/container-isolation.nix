@@ -1,7 +1,7 @@
 # The host's container-guard, with each container's own egress firewall opened so it's what's tested.
 let
-  container = localAddress: extra: {
-    inherit localAddress;
+  container = localAddress: uid: extra: {
+    inherit localAddress uid;
     config =
       { pkgs, ... }:
       {
@@ -22,9 +22,9 @@ in
   containers.machine = {
     imports = [ ./host.nix ];
     containers = {
-      a = container "10.233.0.10" { };
+      a = container "10.233.0.10" 3001 { };
       # Lets a in on port 80, and also listens on 81, which nothing opens to a.
-      b = container "10.233.0.11" {
+      b = container "10.233.0.11" 3002 {
         containerFirewall.allowFrom.a = [ 80 ];
         networking.firewall.allowedTCPPorts = [ 81 ];
         services.nginx.virtualHosts.second = {
@@ -37,7 +37,7 @@ in
           locations."/".return = "200 ok";
         };
       };
-      c = container "10.233.0.12" { };
+      c = container "10.233.0.12" 3003 { };
     };
     services.openssh.enable = true;
   };

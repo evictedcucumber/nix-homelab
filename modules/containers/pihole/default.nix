@@ -1,11 +1,13 @@
 # Pi-hole in a container, with DNS and its web interface on an address of its own on the host's
 # network. It resolves through the host, so its lookups still leave over TLS.
-{ blocklist, ... }:
+{ blocklist, config, ... }:
 {
   imports = [ ../framework ];
 
   containers.pihole = {
     localAddress = "10.233.0.2";
+    uid = 3000;
+    dataDir = config.containers.pihole.config.services.pihole-ftl.stateDirectory;
     credentials = [ "pihole-web-password" ];
     lan.hostNumber = 3;
     lan.ports = [

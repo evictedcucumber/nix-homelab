@@ -59,6 +59,13 @@ in
     };
   };
 
+  # The user's UID is 1000 now, and nixpkgs' rules only change a directory itself, not what an
+  # earlier boot left in it. The state directory comes from the host with the right owner.
+  systemd.tmpfiles.rules = [
+    "Z ${cfg.configDirectory} - ${cfg.user} ${cfg.group} -"
+    "Z ${cfg.logDirectory} - ${cfg.user} ${cfg.group} -"
+  ];
+
   # Nixpkgs rotates these by date only, and pihole.log gets a line per query.
   services.logrotate.settings = {
     pihole-dnsmasq.maxsize = "100M";

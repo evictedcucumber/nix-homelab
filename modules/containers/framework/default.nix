@@ -5,5 +5,6 @@
     ./lan.nix
     ./network.nix
     ./restart.nix
+    ./users.nix
   ];
 }

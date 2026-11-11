@@ -13,8 +13,9 @@ let
     in
     map (a: a.message) (lib.filter (a: !a.assertion) cfg.config.assertions);
 
-  container = address: {
+  container = address: uid: {
     localAddress = address;
+    inherit uid;
     config = { };
   };
 
@@ -80,17 +81,23 @@ let
     (mkCase "tcyclops passes" hosts.tcyclops [ ] null)
 
     (mkCase "duplicate container address" d [
-      { containers.dup = container "10.233.0.2"; }
+      { containers.dup = container "10.233.0.2" 3001; }
     ] "unique localAddress")
     (mkCase "container address outside the subnet" d [
-      { containers.out = container "10.234.0.9"; }
+      { containers.out = container "10.234.0.9" 3001; }
     ] "unique localAddress")
     (mkCase "container address is the host's" d [
-      { containers.out = container "10.233.0.1"; }
+      { containers.out = container "10.233.0.1" 3001; }
     ] "unique localAddress")
     (mkCase "container address with a prefix length" d [
-      { containers.out = container "10.233.0.9/24"; }
+      { containers.out = container "10.233.0.9/24" 3001; }
     ] "unique localAddress")
+    (mkCase "container uid shared" d [
+      { containers.dup = container "10.233.0.9" 3000; }
+    ] "UIDs and GIDs must be unique")
+    (mkCase "container with a --private- flag" d [
+      { containers.pihole.extraFlags = [ "--private-users-ownership=chown" ]; }
+    ] "keep their private network")
     (mkCase "container without a private network" d [
       { containers.pihole.privateNetwork = lib.mkForce false; }
     ] "keep their private network")
@@ -137,7 +144,7 @@ let
     ] "containers.pihole.lan.address")
     (mkCase "container hostNumber shared" d [
       {
-        containers.web = container "10.233.0.20" // {
+        containers.web = container "10.233.0.20" 3001 // {
           lan.hostNumber = 3;
         };
       }
@@ -145,12 +152,27 @@ let
     (mkCase "container hostNumber equal to the host's" d [
       { containers.pihole.lan.hostNumber = lib.mkForce 2; }
     ] "is the host's own or the gateway's")
+    (uidRangeCase 2999)
+    (uidRangeCase 4000)
     (mkCase "allowFrom naming a missing container" d [
       { containers.pihole.config.containerFirewall.allowFrom.missing = [ 80 ]; }
     ] "allowFrom")
   ];
 
+  # The type rejects it, so there is no assertion to read. Reading the option throws instead.
+  uidRangeCase =
+    uid:
+    let
+      cfg = d.extendModules { modules = [ { containers.out = container "10.233.0.9" uid; } ]; };
+    in
+    {
+      name = "container uid ${toString uid} outside 3000-3999";
+      ok = !(builtins.tryEval cfg.config.containers.out.uid).success;
+      detail = "evaluated without an error";
+    };
+
   bad = lib.filter (c: !c.ok) cases;
+
 in
 assert lib.assertMsg (bad == [ ]) ''
   Eval test cases failed:

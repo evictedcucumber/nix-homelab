@@ -293,6 +293,8 @@ The framework also adds options to each container, besides the NixOS ones:
 | Option                                | Effect                                                              |
 | ------------------------------------- | ------------------------------------------------------------------- |
 | `containers.<name>.lan`               | `address` and `ports`: forwards ports from the host's network, in a `<name>-dnat` nftables table |
+| `containers.<name>.uid`               | Required, unique, 3000-3999: the UID and GID of the container's user on the host, and 1000 inside |
+| `containers.<name>.dataDir`           | Path in the container that the host keeps at `/var/lib/<name>`, owned by that user |
 | `containers.<name>.credentials`       | Sops secret ids, loaded into the container under the same names     |
 | `containers.<name>.restartAlways`     | Restarts the container when it stops, true by default               |
 
@@ -302,7 +304,8 @@ log retention and minimal profile.
 ### Adding a container
 
 1. Create `modules/containers/<name>/default.nix`, starting from an existing container such as `pihole`.
-2. Pick an unused address in `10.233.0.0/24`, and set it as `localAddress`.
+2. Pick an unused address in `10.233.0.0/24`, and set it as `localAddress`, and an unused `uid`
+   from 3000-3999.
 3. Add the directory to the imports in `modules/containers/default.nix`.
 4. To reach it from the host's network, list its `lan.ports` and set
    `lan.hostNumber`, an unused last octet other than the host's (`2`) and the gateway's

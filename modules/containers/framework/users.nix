@@ -1,0 +1,73 @@
+# Each container gets a user of its own on the host, and the same files belong to a service user
+# with UID 1000 inside. Nspawn's owneridmap maps only that one ID, so not even the container's root
+# can write to its data directory.
+{ config, lib, ... }:
+let
+  inherit (config) containers;
+  withData = lib.filterAttrs (_: c: c.dataDir != null) containers;
+  hostDir = name: "/var/lib/${name}";
+in
+{
+  options.containers = lib.mkOption {
+    type = lib.types.attrsOf (
+      lib.types.submodule (
+        { name, config, ... }:
+        {
+          options = {
+            uid = lib.mkOption {
+              type = lib.types.ints.between 3000 3999;
+              example = 3000;
+              description = "UID and GID of the container's user on the host. Unique per container.";
+            };
+
+            dataDir = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+              example = "/var/lib/web";
+              description = "Absolute path in the container that the host keeps at ${hostDir "<name>"}.";
+            };
+          };
+
+          config = {
+            # Only with a user namespace, which nspawn requires for owneridmap.
+            extraFlags = lib.optional (
+              config.dataDir != null && config.privateUsers != "no"
+            ) "--bind=${hostDir name}:${config.dataDir}:owneridmap";
+
+            config = {
+              users.users.${name} = {
+                isSystemUser = true;
+                uid = 1000;
+                group = name;
+              };
+              users.groups.${name}.gid = 1000;
+            };
+          };
+        }
+      )
+    );
+  };
+
+  config = lib.mkIf (containers != { }) {
+    users.users = lib.mapAttrs (name: c: {
+      isSystemUser = true;
+      inherit (c) uid;
+      group = name;
+    }) containers;
+    users.groups = lib.mapAttrs (_: c: { gid = c.uid; }) containers;
+
+    # Here rather than in tmpfiles, so both exist before nspawn binds them. Nspawn makes a missing
+    # mountpoint as the container's root, which would map the host user to root. With idmapped
+    # ownership, UID 1000 on disk is the container's own 1000.
+    systemd.services = lib.mapAttrs' (
+      name: c:
+      lib.nameValuePair "container@${name}" {
+        preStart = ''
+          install -d -o ${toString c.uid} -g ${toString c.uid} -m 0700 ${lib.escapeShellArg (hostDir name)}
+          mkdir -p ${lib.escapeShellArg "/var/lib/nixos-containers/${name}${dirOf c.dataDir}"}
+          install -d -o 1000 -g 1000 -m 0700 ${lib.escapeShellArg "/var/lib/nixos-containers/${name}${c.dataDir}"}
+        '';
+      }
+    ) withData;
+  };
+}
