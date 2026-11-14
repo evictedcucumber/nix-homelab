@@ -8,6 +8,7 @@
 
     The script runs from a temporary copy on the Windows disk, which is deleted
     afterwards, because an elevated process may not be able to read a WSL path.
+    The elevated process only runs the copy if it still has the original's hash.
 
 .EXAMPLE
     .\run-elevated.ps1 .\interface-forwarding.ps1 Enable -SkipWsl
@@ -19,21 +20,12 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$runner = @'
-param([string]$Script, [string]$Log)
-
-$ErrorActionPreference = 'Stop'
-
-try
+# A single-quoted PowerShell literal. The curly quotes also end one.
+function ConvertTo-Literal([string]$Value)
 {
-    & $Script @args *>&1 | Tee-Object -LiteralPath $Log
+    $quotes = "['$([char]0x2018)$([char]0x2019)$([char]0x201A)$([char]0x201B)]"
+    "'" + ($Value -replace $quotes, '$0$0') + "'"
 }
-catch
-{
-    $_ | Out-String | Add-Content -LiteralPath $Log
-    exit 1
-}
-'@
 
 $workDir = Join-Path $env:TEMP "nix-homelab-$([guid]::NewGuid())"
 New-Item -ItemType Directory -Path $workDir | Out-Null
@@ -41,18 +33,38 @@ New-Item -ItemType Directory -Path $workDir | Out-Null
 try
 {
     $script = Join-Path $workDir (Split-Path -Leaf $ScriptPath)
-    $runnerPath = Join-Path $workDir 'runner.ps1'
     $log = Join-Path $workDir 'output.log'
 
     Copy-Item -LiteralPath $ScriptPath -Destination $script
-    Set-Content -LiteralPath $runnerPath -Value $runner
+    $hash = (Get-FileHash -LiteralPath $ScriptPath -Algorithm SHA256).Hash
 
-    $quoted = @($runnerPath, $script, $log) + $args | ForEach-Object {
-        if ("$_".StartsWith('-')) { "$_" } else { "`"$_`"" }
+    $arguments = $args | ForEach-Object {
+        if ("$_" -match '^-[A-Za-z]\w*:?$') { "$_" } else { ConvertTo-Literal "$_" }
     }
 
+    # Passed on the command line, so only the copied script is read from disk. The open handle
+    # stops it being changed between the hash check and the run.
+    $runner = @"
+`$ErrorActionPreference = 'Stop'
+`$script = $(ConvertTo-Literal $script)
+`$log = $(ConvertTo-Literal $log)
+try
+{
+    `$handle = [IO.File]::Open(`$script, 'Open', 'Read', 'Read')
+    `$actual = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(`$handle)) -replace '-'
+    if (`$actual -ne '$hash') { throw "`$script changed after it was copied." }
+    & `$script $arguments *>&1 | Tee-Object -LiteralPath `$log
+}
+catch
+{
+    `$_ | Out-String | Add-Content -LiteralPath `$log
+    exit 1
+}
+"@
+
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($runner))
     $process = Start-Process powershell.exe -Verb RunAs -PassThru -ArgumentList (
-        @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File') + $quoted
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded
     )
 
     # ExitCode stays empty unless the handle is read while the process is running
