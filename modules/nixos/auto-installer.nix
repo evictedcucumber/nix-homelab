@@ -9,6 +9,8 @@
 let
   inherit (target.config.system.build) destroyFormatMount toplevel;
   devices = lib.mapAttrsToList (_: disk: disk.device) target.config.disko.devices.disk;
+  # The Name that scripts/hyper-v/create-nix-vm.ps1 gives the VM.
+  vmName = "[nix] ${target.config.networking.fqdnOrHostName}";
 in
 {
   virtualisation.hypervGuest.enable = true;
@@ -38,6 +40,21 @@ in
     script = ''
       if [ "$(${pkgs.systemd}/bin/systemd-detect-virt)" != microsoft ]; then
         echo "Refusing to wipe the disks: not running in a Hyper-V VM." >&2
+        exit 1
+      fi
+
+      # Hyper-V's data exchange service gives the guest its VM's name, shortly after boot.
+      pool=/var/lib/hyperv/.kvp_pool_3
+      name=
+      for _ in {1..60}; do
+        if [ -r "$pool" ]; then
+          name=$(tr -s '\0' '\n' < "$pool" | grep -x -A1 VirtualMachineName | tail -n +2)
+        fi
+        [ -n "$name" ] && break
+        sleep 1
+      done
+      if [ "$name" != ${lib.escapeShellArg vmName} ]; then
+        echo "Refusing to wipe the disks: this VM is '$name', not '${vmName}'." >&2
         exit 1
       fi
 
