@@ -2,8 +2,10 @@
 # outbound NTP, NTS key exchange and DNS over TLS are allowed. Deploys are pushed from the
 # control node over SSH. The host can also connect to its containers, whose own firewalls
 # decide.
-{ lib, ... }:
+{ config, lib, ... }:
 let
+  # A number, because the build checks the rules where the user doesn't exist.
+  chrony = toString config.ids.uids.chrony;
   dnsServers = map (u: u.address) (import ./dns-upstreams.nix);
 in
 {
@@ -21,8 +23,9 @@ in
 
             oifname { "lo", "ve-*" } accept
             ct state { established, related } accept
-            udp dport 123 accept
-            tcp dport 4460 accept
+            # Only chrony, so nothing else can leave through the time ports.
+            meta skuid ${chrony} udp dport 123 accept
+            meta skuid ${chrony} tcp dport 4460 accept
             ip daddr { ${lib.concatStringsSep ", " dnsServers} } tcp dport 853 accept
           }
         '';
