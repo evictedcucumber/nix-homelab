@@ -30,9 +30,10 @@ fmt:
 pre-commit:
     lefthook run pre-commit --all-files
 
-# Evaluate every host and run the flake checks
+# Check formatting and evaluate every host, with throwaway login hashes
 check:
-    nix flake check
+    nix build --no-link .#checks.x86_64-linux.formatting .#checks.x86_64-linux.eval
+    nix build --dry-run .#legacyPackages.x86_64-linux.testHosts.dcyclops .#legacyPackages.x86_64-linux.testHosts.tcyclops .#nixosConfigurations.dev.config.system.build.toplevel
 
 # Run the tests a change since main can affect, or only the ones named
 test *names:
@@ -81,7 +82,7 @@ signing-key:
     if [ ! -e "$key" ]; then
         mkdir -p -m 700 "$(dirname "$key")"
         (umask 077 && nix key generate-secret --key-name nix-homelab-1 > "$key")
-        echo "Created $key. Back it up: see manual-setup.md."
+        echo "Created $key. Back it up: see docs/manual-setup.md."
     fi
     nix key convert-secret-to-public < "$key" > keys/nix-homelab-signing.pub
 
