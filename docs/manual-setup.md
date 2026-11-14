@@ -1,7 +1,8 @@
 # Manual setup
 
 Everything only a person can do: passwords, keys, backups and installs. Work
-down the list. The [README](README.md) explains how each part works.
+down the list. The [README](../README.md) and the docs beside this one explain how each part
+works.
 
 Commands run from the repo root, in the dev shell, on the control node unless a step says
 otherwise. Each step starts with **On:**, naming where it runs:
