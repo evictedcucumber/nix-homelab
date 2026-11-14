@@ -5,16 +5,20 @@
   # The host's modules set nixpkgs options.
   node.pkgsReadOnly = false;
 
-  nodes.machine = {
-    # Boot is all this checks, and they're slow without KVM.
-    containers = {
-      pihole.autoStart = false;
+  nodes.machine =
+    { lib, ... }:
+    {
+      # Boot is all this checks, and they're slow without KVM.
+      containers = {
+        pihole.autoStart = false;
+      };
+      # The test driver sets root's.
+      users.users.root.hashedPassword = lib.mkForce null;
+      virtualisation = {
+        memorySize = 2048;
+        cores = 4;
+      };
     };
-    virtualisation = {
-      memorySize = 2048;
-      cores = 4;
-    };
-  };
 
   testScript = ''
     machine.wait_for_unit("multi-user.target")

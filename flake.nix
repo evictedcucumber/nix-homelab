@@ -70,6 +70,11 @@
           modules = hostModules name;
         };
 
+      # The servers with throwaway login hashes, so tests don't need users/*.hash.
+      testHosts = nixpkgs.lib.genAttrs vmHosts (
+        name: self.nixosConfigurations.${name}.extendModules { modules = [ ./tests/secrets/users.nix ]; }
+      );
+
       # Not a managed server, so it leaves out the modules every host shares.
       vmDev = nixpkgs.lib.nixosSystem {
         specialArgs.dcyclops = self.nixosConfigurations.dcyclops.config;
@@ -116,9 +121,12 @@
       packages.x86_64-linux = builtins.listToAttrs (map mkInstallerIso (vmHosts ++ [ "dev" ]));
 
       # Not checks, because `nix flake check` would then need uid-range. `just test` runs these.
-      legacyPackages.x86_64-linux.tests = import ./tests {
-        inherit blocklist hostModules sops-nix;
-        pkgs = nixpkgs.legacyPackages.x86_64-linux;
+      legacyPackages.x86_64-linux = {
+        tests = import ./tests {
+          inherit blocklist hostModules sops-nix;
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        };
+        testHosts = builtins.mapAttrs (_: host: host.config.system.build.toplevel) testHosts;
       };
 
       overlays.stable = final: _: {
@@ -142,7 +150,7 @@
             x86_64-linux.eval = import ./tests/eval {
               inherit (nixpkgs) lib;
               pkgs = nixpkgs.legacyPackages.x86_64-linux;
-              hosts = self.nixosConfigurations;
+              hosts = testHosts;
             };
           };
 
