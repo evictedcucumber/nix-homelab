@@ -26,8 +26,8 @@ builtins.mapAttrs
       imports = [ ./nspawn/container-isolation.nix ];
       defaults = secrets;
     };
-    pihole = {
-      imports = [ ./nspawn/pihole.nix ];
+    technitium = {
+      imports = [ ./nspawn/technitium.nix ];
       node = { inherit specialArgs; };
       defaults = secrets;
     };

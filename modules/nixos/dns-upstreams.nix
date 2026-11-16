@@ -1,4 +1,4 @@
-# In priority order. Shared by dns.nix and the firewall's allowlist.
+# In priority order. Shared by dns.nix, the firewall's allowlist and Technitium (Cloudflare only).
 [
   {
     address = "1.1.1.1";

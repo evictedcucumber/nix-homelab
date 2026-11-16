@@ -47,4 +47,3 @@ app-measurement.com A
 does-not-exist.example.com A
 no-such-host.nixos.org A
 missing.invalid A
-pi.hole A

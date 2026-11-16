@@ -2,6 +2,6 @@
 # makes it an address.
 {
   imports = [
-    ./pihole
+    ./technitium
   ];
 }

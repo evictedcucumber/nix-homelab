@@ -9,7 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 user=${DEPLOY_USER:-captain}
-names=(pihole-web-password)
+names=(technitium-admin-password)
 
 usage() {
     echo "usage: $0 init <host> | $0 <check|rekey> <host> <target>" >&2

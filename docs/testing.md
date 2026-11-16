@@ -7,7 +7,7 @@ Set `TEST_BASE` to compare with another branch.
 | ------------------------------------------ | ------------------- | -------------------------- |
 | `checks.x86_64-linux.eval`                 | Seconds             | A Nix file changed         |
 | Build `dcyclops`, `tcyclops`               | Only what changed   | A Nix file changed         |
-| `container-isolation`, `pihole`            | Under a minute each | A Nix file changed         |
+| `container-isolation`, `technitium`        | Under a minute each | A Nix file changed         |
 | `nix-signing`, in QEMU                     | About a minute      | A Nix file changed         |
 | `boot`, in QEMU                            | About a minute      | Its inputs changed, below  |
 
@@ -22,13 +22,13 @@ matching assertion fails, and that no real host fails any. It needs no VM or KVM
 Name tests to run only those, whether anything changed or not:
 
 ```bash
-just test boot pihole
+just test boot technitium
 ```
 
 `boot` only boots `dcyclops`, and QEMU skips its bootloader, so a change to only another
 host's boot, or to GRUB, isn't covered. The nspawn tests can't check a container's
 `privateUsers`, which they turn off to nest containers, so that's left to building the
-hosts. Pi-hole's lookups and blocklist need an upstream, which the sandbox doesn't have.
+hosts. Technitium's lookups need an upstream, which the sandbox doesn't have.
 
 The tests decrypt `tests/secrets/secrets.yaml` with the throwaway key beside it, and use
 throwaway login hashes. Their values are public on purpose and protect nothing, so never
@@ -48,12 +48,12 @@ just vm create dev
 ```
 
 Open `[nix] dev` in Hyper-V Manager. It installs itself, reboots, and logs in as `root`,
-which has no password. It's at `172.16.1.254`, and uses Pi-hole on `172.16.1.3` for DNS, so
+which has no password. It's at `172.16.1.254`, and uses Technitium on `172.16.1.3` for DNS, so
 name lookups fail unless `dcyclops` is running. It has no SSH and isn't managed by
 `just deploy`.
 
 Add a tool for the current shell with `nix shell nixpkgs#<package>`. Packages download
-through Pi-hole's DNS, and go when the VM does.
+through Technitium's DNS, and go when the VM does.
 
 To stress test DNS with the sample queries, which are in root's home directory:
 

@@ -10,7 +10,7 @@
     {
       # Boot is all this checks, and they're slow without KVM.
       containers = {
-        pihole.autoStart = false;
+        technitium.autoStart = false;
       };
       # The test driver sets root's.
       users.users.root.hashedPassword = lib.mkForce null;

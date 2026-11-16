@@ -156,7 +156,7 @@ Commit them. Run `just set-password <user>` again to change one, then deploy.
 
 **On:** control node.
 
-If `secrets/<host>.yaml` is missing, create it with a random Pi-hole web
+If `secrets/<host>.yaml` is missing, create it with a random Technitium admin
 password, encrypted for the admin key only. It never replaces a file. `secrets/tcyclops.yaml` and
 `secrets/dcyclops.yaml` already exist.
 
@@ -209,7 +209,7 @@ from a new ISO before its next deploy.
 or deploying to `tcyclops` or `dcyclops` needs NixOS-WSL.
 
 A new install has a new SSH host key, so it can't decrypt `secrets/<host>.yaml` yet, and
-its Pi-hole container keeps restarting until you rekey. `just deploy`
+its Technitium container keeps restarting until you rekey. `just deploy`
 refuses until it is done. Do this after every install, including `just vm rebuild`:
 
 ```bash
@@ -229,22 +229,25 @@ first.
 
 ### Move an existing host here
 
-**On:** control node, except step 5.
+**On:** control node, except steps 4 and 7.
 
-Run the steps on the control node, except step 5, which is on the host console, in this
-order. Steps 2 and 3 need NixOS-WSL for a VM.
+Run the steps on the control node, except steps 4 and 7, which are on the host console, in
+this order. Steps 2 and 5 need NixOS-WSL for a VM.
 
 1. Run `just set-password` for `captain` and `riley`, and commit. Evaluation fails without
    them.
 2. `just secrets-rekey <host>`, then commit.
-3. `just deploy <host>`. The sudo prompt wants `captain`'s old password, because nothing is
-   activated yet. Pi-hole restarts, so DNS drops briefly.
-4. Afterwards, the Pi-hole password is the sops one, and `captain`'s sudo
+3. A host that ran Pi-hole has no `technitium-admin-password` yet, and Technitium won't
+   start without it. Add the key with `sops secrets/<host>.yaml`, as a random password, and
+   commit.
+4. **On:** host. `sudo systemctl stop container@pihole`. The old container may keep running
+   and hold the `10.233.0.2` route that Technitium needs.
+5. `just deploy <host>`. The sudo prompt wants `captain`'s old password, because nothing is
+   activated yet. Technitium replaces Pi-hole, so DNS drops briefly.
+6. Afterwards, the Technitium admin password is the sops one, and `captain`'s sudo
    password is the one from `users/captain.hash`.
-5. **On:** host. Delete what the old design left in the containers' state, which
-   is now unused:
-   `pihole/var/lib/pihole/web-password.env` under
-   `/var/lib/nixos-containers/`.
+7. **On:** host. Delete what Pi-hole left, which is now unused:
+   `sudo rm -r /var/lib/pihole /var/lib/nixos-containers/pihole`.
 
 ## 4. Recurring
 
@@ -260,16 +263,21 @@ order. Steps 2 and 3 need NixOS-WSL for a VM.
 
 **On:** control node.
 
-The only key is `pihole-web-password`. Edit or read it with sops, then
-deploy. The container restarts on its own, and the new value replaces the old one:
+The only key is `technitium-admin-password`. Edit or read it with sops:
 
 ```bash
 sops secrets/dcyclops.yaml
 ```
 
 ```bash
-sops -d --extract '["pihole-web-password"]' secrets/dcyclops.yaml
+sops -d --extract '["technitium-admin-password"]' secrets/dcyclops.yaml
 ```
+
+Technitium only reads it on its first start, so rotate it in this order: change the
+password in the web interface, logged in with the old one, then put the new one in sops and
+deploy. If `technitium-dns-server-settings` already failed on a mismatch, fix it and run
+`sudo nixos-container run technitium -- systemctl restart technitium-dns-server-settings`
+on the host.
 
 Never keep a decrypted file in the repo. `.gitignore` blocks the usual names (`*.dec`,
 `*.decrypted`, `keys.txt`).

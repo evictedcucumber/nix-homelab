@@ -188,7 +188,7 @@ throws `dcyclops` away and reinstalls it, and is refused for `tcyclops`.
 | [`manual-setup.md`](docs/manual-setup.md)    | The setup steps only a person can do               |
 | [`networking.md`](docs/networking.md)        | Firewall, DNS, time and service addresses          |
 | [`hosts.md`](docs/hosts.md)                  | Users, SSH and logs                                |
-| [`containers.md`](docs/containers.md)        | The container framework and Pi-hole                |
+| [`containers.md`](docs/containers.md)        | The container framework and Technitium DNS Server  |
 | [`secrets.md`](docs/secrets.md)              | Service secrets and login passwords                |
 | [`packages.md`](docs/packages.md)            | Adding packages, and taking one from stable        |
 | [`testing.md`](docs/testing.md)              | What the tests cover and how to run them           |

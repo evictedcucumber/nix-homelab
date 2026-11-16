@@ -96,22 +96,22 @@ let
       { containers.dup = container "10.233.0.9" 3000; }
     ] "UIDs and GIDs must be unique")
     (mkCase "container with a --private- flag" d [
-      { containers.pihole.extraFlags = [ "--private-users-ownership=chown" ]; }
+      { containers.technitium.extraFlags = [ "--private-users-ownership=chown" ]; }
     ] "keep their private network")
     (mkCase "container without a private network" d [
-      { containers.pihole.privateNetwork = lib.mkForce false; }
+      { containers.technitium.privateNetwork = lib.mkForce false; }
     ] "keep their private network")
     (mkCase "container with a macvlan" d [
-      { containers.pihole.macvlans = [ "eth0" ]; }
+      { containers.technitium.macvlans = [ "eth0" ]; }
     ] "keep their private network")
     (mkCase "container on a bridge" d [
-      { containers.pihole.hostBridge = "br0"; }
+      { containers.technitium.hostBridge = "br0"; }
     ] "keep their private network")
     (mkCase "container with an extra capability" d [
-      { containers.pihole.additionalCapabilities = [ "CAP_NET_ADMIN" ]; }
+      { containers.technitium.additionalCapabilities = [ "CAP_NET_ADMIN" ]; }
     ] "keep their private network")
     (mkCase "container with a --network- flag" d [
-      { containers.pihole.extraFlags = [ "--network-macvlan=eth0" ]; }
+      { containers.technitium.extraFlags = [ "--network-macvlan=eth0" ]; }
     ] "keep their private network")
 
     (mkCase "captain without an SSH key" d [
@@ -139,9 +139,9 @@ let
     (limitCase "dcyclops" hosts.dcyclops)
     (limitCase "tcyclops" hosts.tcyclops)
 
-    (mkCase "pihole's LAN address not on an interface" d [
-      { containers.pihole.lan.address = lib.mkForce "172.16.9.9"; }
-    ] "containers.pihole.lan.address")
+    (mkCase "technitium's LAN address not on an interface" d [
+      { containers.technitium.lan.address = lib.mkForce "172.16.9.9"; }
+    ] "containers.technitium.lan.address")
     (mkCase "container hostNumber shared" d [
       {
         containers.web = container "10.233.0.20" 3001 // {
@@ -150,12 +150,12 @@ let
       }
     ] "share lan.hostNumber")
     (mkCase "container hostNumber equal to the host's" d [
-      { containers.pihole.lan.hostNumber = lib.mkForce 2; }
+      { containers.technitium.lan.hostNumber = lib.mkForce 2; }
     ] "is the host's own or the gateway's")
     (uidRangeCase 2999)
     (uidRangeCase 4000)
     (mkCase "allowFrom naming a missing container" d [
-      { containers.pihole.config.containerFirewall.allowFrom.missing = [ 80 ]; }
+      { containers.technitium.config.containerFirewall.allowFrom.missing = [ 80 ]; }
     ] "allowFrom")
   ];
 

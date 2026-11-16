@@ -33,7 +33,7 @@ renamed with `.hm-bak`. If a deploy fails on `home-manager-<user>.service`, chec
 and outbound NTP, NTS and DNS over TLS, plus their replies. Hosts can't start any other
 outbound connection, so everything reaches them by `just deploy` from the control node. IPv6 is off,
 and hosts don't answer ping. A host can also connect to its own [containers](containers.md#containers),
-and forwards inbound DNS and web traffic for one extra address to [Pi-hole](containers.md#pi-hole).
+and forwards inbound DNS and web traffic for one extra address to [Technitium](containers.md#technitium-dns-server).
 
 DNS goes from `systemd-resolved` to `dnsdist`, which sends it over TLS to Cloudflare, or
 to Quad9 while Cloudflare is down, and returns to Cloudflare when it recovers. There's no
@@ -50,7 +50,6 @@ the host takes them too. Their size is limited, so they can't fill the disk:
 | Host journal | 2 GB, 1 month |
 | Each container's journal | 256 MB, 1 month |
 | `wtmp`, `btmp` | Monthly with one old copy, rotated by `logrotate` |
-| Pi-hole's `/var/log/pihole` | `logrotate`, by date from nixpkgs, and sooner at 100 MB for `pihole.log` or 50 MB for `FTL.log` and `webserver.log` |
 
 `logrotate` runs hourly on each host and in each container, and `modules/nixos/log-retention.nix`
 turns it on and sets the journal limits.

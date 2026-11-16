@@ -41,7 +41,7 @@ log retention and minimal profile.
 
 ## Adding a container
 
-1. Create `modules/containers/<name>/default.nix`, starting from an existing container such as `pihole`.
+1. Create `modules/containers/<name>/default.nix`, starting from an existing container such as `technitium`.
 2. Pick an unused address in `10.233.0.0/24`, and set it as `localAddress`, and an unused `uid`
    from 3000-3999.
 3. Add the directory to the imports in `modules/containers/default.nix`.
@@ -84,49 +84,43 @@ its `dataDir` instead.
 Containers are declarative only: `nixos-container create` needs a build, and hosts don't
 build.
 
-## Pi-hole
+## Technitium DNS Server
 
-`modules/containers/pihole/` runs Pi-hole on every host, in a container named `pihole` at
-`10.233.0.2`. Clients reach it on its own address (see
+`modules/containers/technitium/` runs Technitium DNS Server on every host, in a container
+named `technitium` at `10.233.0.2`. Clients reach it on its own address (see
 [Service addresses](networking.md#service-addresses)).
 
 | Service | Port |
 | --- | --- |
-| DNS | 53, UDP and TCP |
-| Web interface | 443, with port 80 redirecting to it |
+| DNS | 53, UDP and TCP, plain |
+| Web interface | 443 over HTTPS, with port 80 redirecting to it |
 
 ```bash
-dig @172.16.0.3 pi.hole
+dig @172.16.0.3 example.com
 ```
 
-The web interface is at `https://172.16.0.3/`, or `https://pi.hole/` for clients using
-Pi-hole for DNS. Its certificate is self-signed, so browsers warn about it. The password
-is `pihole-web-password` in `secrets/<host>.yaml`, so every start sets it again. Read it
-with `sops -d --extract '["pihole-web-password"]' secrets/<host>.yaml`, and see
-[Secrets and passwords](secrets.md#secrets-and-passwords) to change it. Settings are read-only in
-the interface, because they come from this repo.
+The web interface is at `https://172.16.0.3/`. Its certificate is self-signed, so browsers
+warn about it. Log in as `admin`. The password is `technitium-admin-password` in
+`secrets/<host>.yaml`, and the server only reads it on its first start. It won't start if
+the secret is empty. Changing the secret later doesn't change the password: change it in
+the web interface first, as in the [rotation order](manual-setup.md#service-passwords). You
+can set up 2FA in the web interface.
 
-It starts on boot, and restarts if FTL or the container exits for any reason, until
-stopped with `sudo systemctl stop container@pihole`. Check it from the host:
+Settings come from `dns-server.nix` and are applied through the API on every start by
+`technitium-dns-server-settings`. Logs go to the journal, and the update check is off.
+Check it from the host:
 
 ```bash
-sudo nixos-container run pihole -- journalctl -u pihole-ftl
+sudo nixos-container run technitium -- journalctl -u technitium-dns-server -u technitium-dns-server-settings
 ```
 
-Pi-hole resolves through the host, so lookups leave over TLS like the host's own. Clients
-still talk to it in plain DNS, and only from private addresses (`10.0.0.0/8`,
-`172.16.0.0/12` and `192.168.0.0/16`). The host itself keeps using `dnsdist` directly, and
-other containers can't reach Pi-hole.
+It forwards to Cloudflare (`1.1.1.1` and `1.0.0.1`) over DNS-over-TLS, directly from the
+container rather than through the host. The container's firewall and a host forward rule
+allow only TCP 853 to those addresses, and the container doesn't use the host's DNS.
+DNSSEC validation is on. Clients talk to it in plain DNS, and only from private addresses
+(`10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`). The host itself keeps using `dnsdist`
+directly. Unlike `dnsdist`, Technitium forwards to Cloudflare only, with no Quad9 fallback.
 
-It blocks the domains in
-[Pi-hole Optimized Blocklists](https://github.com/zachlagden/Pi-hole-Optimized-Blocklists),
-answering `0.0.0.0`. It uses `all_domains.txt`, the largest list, which leaves out adult
-sites but can block some legitimate domains. Hosts can't download lists, so the list is a
-flake input and arrives with each deploy. It stays as it is until you update it:
-
-```bash
-just update blocklist
-```
-
-Then run `just deploy <host>`, which reloads it. Lists added in the web interface can't be
-downloaded either, for the same reason.
+Blocking is off and there is no blocklist yet. The `blocklist` flake input stays for later.
+There is no query-log page, because it needs an app download, which the container can't
+make.

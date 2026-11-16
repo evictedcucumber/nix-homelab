@@ -20,7 +20,7 @@
     inherit (dcyclops.lan) prefix;
     hostNumber = 254;
   };
-  networking.nameservers = [ dcyclops.containers.pihole.lan.address ];
+  networking.nameservers = [ dcyclops.containers.technitium.lan.address ];
 
   users.users.root.hashedPassword = "";
 
@@ -45,7 +45,7 @@
     displayManager.startx.enable = true;
   };
 
-  # DNS over HTTPS would bypass Pi-hole.
+  # DNS over HTTPS would bypass Technitium.
   programs.firefox = {
     enable = true;
     policies.DNSOverHTTPS = {

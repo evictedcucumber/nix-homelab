@@ -5,7 +5,7 @@ Nothing secret is in the Nix store as plaintext, and no password is set by hand.
 | What | Where | How it reaches the host |
 | --- | --- | --- |
 | `captain` and `riley` login passwords | `users/<name>.hash`, yescrypt, in git | `hashedPassword` in `modules/nixos/common.nix` |
-| Pi-hole web password | `secrets/<host>.yaml`, encrypted with sops | sops-nix decrypts it on the host, and a systemd credential carries it into its [container](containers.md#containers) |
+| Technitium admin password | `secrets/<host>.yaml`, encrypted with sops | sops-nix decrypts it on the host, and a systemd credential carries it into its [container](containers.md#containers) |
 
 **Keys.** Each host decrypts with an age key derived from its SSH host key
 (`/etc/ssh/ssh_host_ed25519_key`), which never leaves it. You edit with the admin age key
@@ -22,12 +22,12 @@ sops so that a fresh install can log in before it has its host key rekeyed.
 
 **Service passwords.** `just secrets-init <host>` creates `secrets/<host>.yaml` with random
 values, encrypted for the admin key only, and never replaces a file. Edit or read it with
-`sops`. After a deploy the affected containers restart on their own, and the new values
-replace the old ones, because every start sets them again. No decrypted file belongs in
-the repo, and `.gitignore` blocks the usual names (`*.dec`, `*.decrypted`, `keys.txt`).
+`sops`. Technitium's password is set on its first start only, so changing it needs the
+[rotation order](manual-setup.md#service-passwords). No decrypted file belongs in the repo,
+and `.gitignore` blocks the usual names (`*.dec`, `*.decrypted`, `keys.txt`).
 
 **After a reinstall.** A new install has a new host key, which can't decrypt anything yet,
-so its Pi-hole container fails and restarts until you rekey.
+so its Technitium container fails and restarts until you rekey.
 `just secrets-rekey <host>` fetches the host's public key over SSH, shows its fingerprint
 and asks you to confirm it matches `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on
 the host's console, because a first connection can't prove whose key it is. It then
