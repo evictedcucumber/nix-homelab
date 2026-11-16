@@ -9,13 +9,15 @@ hosts, so to go back, boot an earlier generation or deploy an earlier commit.
 
 ## Packages from stable
 
-Everything comes from `nixos-unstable`. When a package is broken there, take that
-one package from `nixos-26.05` instead:
+Everything comes from `nixos-unstable`, as pinned by
+[evictedcucumber/nixpkgs](https://github.com/evictedcucumber/nixpkgs) with its packages
+and overrides on top. When a package is broken there, take that one package from
+`nixos-26.05` instead:
 
 ```nix
 environment.systemPackages = [ pkgs.stable.somePackage ];
 ```
 
-Stable is only evaluated when something uses it. It stays on 26.05 because
-`nixos-26.11` has no branch yet. When a new NixOS release comes out, update the
-`nixpkgs-stable` URL in `flake.nix`.
+Stable is only evaluated when something uses it. Both pins come from
+evictedcucumber/nixpkgs, so `just update my-nixpkgs` moves them, and a new NixOS release
+is picked up there.

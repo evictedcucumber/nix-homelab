@@ -2,9 +2,14 @@
   description = "NixOS homelab managed with a Nix flake";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    # Custom packages and overrides on top of nixos-unstable, with its own nixpkgs pins.
+    my-nixpkgs = {
+      url = "github:evictedcucumber/nixpkgs";
+      inputs.home-manager.follows = "home-manager";
+    };
+    nixpkgs.follows = "my-nixpkgs/nixpkgs";
     # Fallback for packages broken on unstable, used as `pkgs.stable.<name>`.
-    nixpkgs-stable.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs-stable.follows = "my-nixpkgs/nixpkgs-stable";
 
     disko = {
       url = "github:nix-community/disko";
@@ -30,6 +35,7 @@
   outputs =
     {
       self,
+      my-nixpkgs,
       nixpkgs,
       nixpkgs-stable,
       disko,
@@ -46,7 +52,10 @@
       hostModules = name: [
         {
           networking.hostName = name;
-          nixpkgs.overlays = [ self.overlays.stable ];
+          nixpkgs.overlays = [
+            my-nixpkgs.overlays.default
+            self.overlays.stable
+          ];
         }
         disko.nixosModules.disko
         home-manager.nixosModules.home-manager
@@ -97,7 +106,7 @@
         nixpkgs.lib.genAttrs [ "x86_64-linux" ] (
           system:
           let
-            pkgs = nixpkgs.legacyPackages.${system};
+            pkgs = my-nixpkgs.legacyPackages.${system};
           in
           f {
             inherit pkgs;
@@ -116,7 +125,7 @@
       legacyPackages.x86_64-linux = {
         tests = import ./tests {
           inherit hostModules sops-nix;
-          pkgs = nixpkgs.legacyPackages.x86_64-linux;
+          pkgs = my-nixpkgs.legacyPackages.x86_64-linux;
         };
         testHosts = builtins.mapAttrs (_: host: host.config.system.build.toplevel) testHosts;
       };
@@ -141,7 +150,7 @@
           {
             x86_64-linux.eval = import ./tests/eval {
               inherit (nixpkgs) lib;
-              pkgs = nixpkgs.legacyPackages.x86_64-linux;
+              pkgs = my-nixpkgs.legacyPackages.x86_64-linux;
               hosts = testHosts;
             };
           };
