@@ -121,6 +121,6 @@ DNSSEC validation is on. Clients talk to it in plain DNS, and only from private 
 (`10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`). The host itself keeps using `dnsdist`
 directly. Unlike `dnsdist`, Technitium forwards to Cloudflare only, with no Quad9 fallback.
 
-Blocking is off and there is no blocklist yet. The `blocklist` flake input stays for later.
+Blocking is off and there is no blocklist yet.
 There is no query-log page, because it needs an app download, which the container can't
 make.

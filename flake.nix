@@ -25,12 +25,6 @@
       url = "github:Mic92/sops-nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-
-    # Hosts can't download lists, so the blocklist arrives with each deploy.
-    blocklist = {
-      url = "git+https://github.com/zachlagden/Pi-hole-Optimized-Blocklists?lfs=1&shallow=1";
-      flake = false;
-    };
   };
 
   outputs =
@@ -42,7 +36,6 @@
       home-manager,
       treefmt-nix,
       sops-nix,
-      blocklist,
     }:
     let
       vmHosts = [
@@ -66,7 +59,6 @@
       mkHost =
         name:
         nixpkgs.lib.nixosSystem {
-          specialArgs = { inherit blocklist; };
           modules = hostModules name;
         };
 
@@ -123,7 +115,7 @@
       # Not checks, because `nix flake check` would then need uid-range. `just test` runs these.
       legacyPackages.x86_64-linux = {
         tests = import ./tests {
-          inherit blocklist hostModules sops-nix;
+          inherit hostModules sops-nix;
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
         testHosts = builtins.mapAttrs (_: host: host.config.system.build.toplevel) testHosts;

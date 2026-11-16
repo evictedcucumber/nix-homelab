@@ -1,24 +1,5 @@
 {
   "nodes": {
-    "blocklist": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1794113671,
-        "lfs": true,
-        "narHash": "sha256-71z/C/Znt8dWDgnuiSMuOUICTV2I8W2CymBCt9NJFJ0=",
-        "ref": "refs/heads/main",
-        "rev": "1ea7e1669a20b88fdf767cf6f8c626f590c129cb",
-        "shallow": true,
-        "type": "git",
-        "url": "https://github.com/zachlagden/Pi-hole-Optimized-Blocklists"
-      },
-      "original": {
-        "lfs": true,
-        "shallow": true,
-        "type": "git",
-        "url": "https://github.com/zachlagden/Pi-hole-Optimized-Blocklists"
-      }
-    },
     "disko": {
       "inputs": {
         "nixpkgs": [
@@ -93,7 +74,6 @@
     },
     "root": {
       "inputs": {
-        "blocklist": "blocklist",
         "disko": "disko",
         "home-manager": "home-manager",
         "nixpkgs": "nixpkgs",

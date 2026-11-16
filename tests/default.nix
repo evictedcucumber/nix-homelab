@@ -1,11 +1,9 @@
 {
   pkgs,
-  blocklist,
   hostModules,
   sops-nix,
 }:
 let
-  specialArgs = { inherit blocklist; };
   # For modules that take secrets, which the hosts' real keys can't decrypt in a VM.
   secrets.imports = [
     sops-nix.nixosModules.sops
@@ -28,13 +26,11 @@ builtins.mapAttrs
     };
     technitium = {
       imports = [ ./nspawn/technitium.nix ];
-      node = { inherit specialArgs; };
       defaults = secrets;
     };
     nix-signing = ./nix-signing.nix;
     boot = {
       imports = [ ./boot.nix ];
-      node = { inherit specialArgs; };
       nodes.machine.imports = hostModules "dcyclops";
       defaults.imports = [
         ./secrets
