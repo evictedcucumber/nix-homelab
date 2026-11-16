@@ -229,25 +229,20 @@ first.
 
 ### Move an existing host here
 
-**On:** control node, except steps 4 and 7.
+**On:** control node.
 
-Run the steps on the control node, except steps 4 and 7, which are on the host console, in
-this order. Steps 2 and 5 need NixOS-WSL for a VM.
+Run the steps in this order. Steps 2 and 4 need NixOS-WSL for a VM.
 
 1. Run `just set-password` for `captain` and `riley`, and commit. Evaluation fails without
    them.
 2. `just secrets-rekey <host>`, then commit.
-3. A host that ran Pi-hole has no `technitium-admin-password` yet, and Technitium won't
-   start without it. Add the key with `sops secrets/<host>.yaml`, as a random password, and
-   commit.
-4. **On:** host. `sudo systemctl stop container@pihole`. The old container may keep running
-   and hold the `10.233.0.2` route that Technitium needs.
-5. `just deploy <host>`. The sudo prompt wants `captain`'s old password, because nothing is
-   activated yet. Technitium replaces Pi-hole, so DNS drops briefly.
-6. Afterwards, the Technitium admin password is the sops one, and `captain`'s sudo
+3. If `secrets/<host>.yaml` has no `technitium-admin-password`, add it with
+   `sops secrets/<host>.yaml`, as a random password, and commit. Technitium won't start
+   without it.
+4. `just deploy <host>`. The sudo prompt wants `captain`'s old password, because nothing is
+   activated yet.
+5. Afterwards, the Technitium admin password is the sops one, and `captain`'s sudo
    password is the one from `users/captain.hash`.
-7. **On:** host. Delete what Pi-hole left, which is now unused:
-   `sudo rm -r /var/lib/pihole /var/lib/nixos-containers/pihole`.
 
 ## 4. Recurring
 
