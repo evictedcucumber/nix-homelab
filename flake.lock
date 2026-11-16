@@ -103,10 +103,6 @@
           "my-nixpkgs",
           "nixpkgs"
         ],
-        "nixpkgs-stable": [
-          "my-nixpkgs",
-          "nixpkgs-stable"
-        ],
         "sops-nix": "sops-nix",
         "treefmt-nix": "treefmt-nix"
       }

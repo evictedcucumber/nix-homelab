@@ -8,8 +8,6 @@
       inputs.home-manager.follows = "home-manager";
     };
     nixpkgs.follows = "my-nixpkgs/nixpkgs";
-    # Fallback for packages broken on unstable, used as `pkgs.stable.<name>`.
-    nixpkgs-stable.follows = "my-nixpkgs/nixpkgs-stable";
 
     disko = {
       url = "github:nix-community/disko";
@@ -37,7 +35,6 @@
       self,
       my-nixpkgs,
       nixpkgs,
-      nixpkgs-stable,
       disko,
       home-manager,
       treefmt-nix,
@@ -54,7 +51,8 @@
           networking.hostName = name;
           nixpkgs.overlays = [
             my-nixpkgs.overlays.default
-            self.overlays.stable
+            # Fallback for packages broken on unstable, used as `pkgs.stable.<name>`.
+            my-nixpkgs.overlays.stable
           ];
         }
         disko.nixosModules.disko
@@ -128,13 +126,6 @@
           pkgs = my-nixpkgs.legacyPackages.x86_64-linux;
         };
         testHosts = builtins.mapAttrs (_: host: host.config.system.build.toplevel) testHosts;
-      };
-
-      overlays.stable = final: _: {
-        stable = import nixpkgs-stable {
-          inherit (final.stdenv.hostPlatform) system;
-          config.allowUnfree = final.config.allowUnfree;
-        };
       };
 
       formatter = forAllSystems ({ treefmt, ... }: treefmt.config.build.wrapper);
