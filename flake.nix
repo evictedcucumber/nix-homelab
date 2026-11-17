@@ -104,7 +104,7 @@
         nixpkgs.lib.genAttrs [ "x86_64-linux" ] (
           system:
           let
-            pkgs = my-nixpkgs.legacyPackages.${system};
+            pkgs = nixpkgs.legacyPackages.${system};
           in
           f {
             inherit pkgs;
@@ -123,7 +123,7 @@
       legacyPackages.x86_64-linux = {
         tests = import ./tests {
           inherit hostModules sops-nix;
-          pkgs = my-nixpkgs.legacyPackages.x86_64-linux;
+          pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
         testHosts = builtins.mapAttrs (_: host: host.config.system.build.toplevel) testHosts;
       };
@@ -141,7 +141,7 @@
           {
             x86_64-linux.eval = import ./tests/eval {
               inherit (nixpkgs) lib;
-              pkgs = my-nixpkgs.legacyPackages.x86_64-linux;
+              pkgs = nixpkgs.legacyPackages.x86_64-linux;
               hosts = testHosts;
             };
           };
