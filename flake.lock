@@ -23,15 +23,16 @@
     "home-manager": {
       "inputs": {
         "nixpkgs": [
+          "my-nixpkgs",
           "nixpkgs"
         ]
       },
       "locked": {
-        "lastModified": 1794278858,
-        "narHash": "sha256-rkrJwLgLSHBnXfgoSKIDa+2LLGdTqynsV3GAxOTGhUU=",
+        "lastModified": 1794865930,
+        "narHash": "sha256-a3My+u9CEwEFmuGXb3PV9COj7Gd8o28b19TvtDiKPfg=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "82ce401aa350502897c3f2e85f384d61cd3b0b6d",
+        "rev": "9d7ba6bef3904a018d38b92f83132eaf01eb8ef3",
         "type": "github"
       },
       "original": {
@@ -42,18 +43,16 @@
     },
     "my-nixpkgs": {
       "inputs": {
-        "home-manager": [
-          "home-manager"
-        ],
+        "home-manager": "home-manager",
         "nixpkgs": "nixpkgs",
         "nixpkgs-stable": "nixpkgs-stable"
       },
       "locked": {
-        "lastModified": 1794904465,
-        "narHash": "sha256-88o1UYyIwLcWfNXkvvwiR9chcu2uECPqbkurxIi/yUY=",
+        "lastModified": 1794905801,
+        "narHash": "sha256-K3f1dCXHciH9R5GnDt034nIzafuAJF1Xs8de5aFLlmc=",
         "owner": "evictedcucumber",
         "repo": "nixpkgs",
-        "rev": "eeb9af82e58d2f2b5f428774ec26d48779416b92",
+        "rev": "9d4bae9e921f0fc2cb98fedd9b56b985dfa1062b",
         "type": "github"
       },
       "original": {
@@ -97,7 +96,10 @@
     "root": {
       "inputs": {
         "disko": "disko",
-        "home-manager": "home-manager",
+        "home-manager": [
+          "my-nixpkgs",
+          "home-manager"
+        ],
         "my-nixpkgs": "my-nixpkgs",
         "nixpkgs": [
           "my-nixpkgs",
