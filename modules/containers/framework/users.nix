@@ -1,11 +1,11 @@
 # Each container gets a user of its own on the host, and the same files belong to a service user
-# with UID 1000 inside. Nspawn's owneridmap maps only that one ID, so not even the container's root
-# can write to its data directory.
+# with UID 1000 inside. Nspawn's owneridmap maps only that one ID, so even the container's root
+# is confined to the container's host user when it writes to the data directory.
 { config, lib, ... }:
 let
   inherit (config) containers;
   withData = lib.filterAttrs (_: c: c.dataDir != null) containers;
-  hostDir = name: "/var/lib/${name}";
+  hostDir = import ./host-dir.nix;
 in
 {
   options.containers = lib.mkOption {
@@ -55,6 +55,8 @@ in
       group = name;
     }) containers;
     users.groups = lib.mapAttrs (_: c: { gid = c.uid; }) containers;
+
+    systemd.tmpfiles.rules = [ "d ${dirOf (hostDir "")} 0700 root root -" ];
 
     # Here rather than in tmpfiles, so both exist before nspawn binds them. Nspawn makes a missing
     # mountpoint as the container's root, which would map the host user to root. With idmapped

@@ -1,4 +1,4 @@
-# Defaults for `containers.<name>`. Each container only needs a `localAddress` and its `config`.
+# Defaults for `containers.<name>`. Each container only needs a `localAddress`, a `uid` and its `config`.
 # Name a container after its service, which also becomes its hostname.
 # A veth per container, not a bridge, so traffic between containers crosses the host's
 # default-deny forward chain. Takes effect on a host once it declares a container.
@@ -20,9 +20,74 @@ let
   validAddress =
     a:
     let
-      octet = if a == null then null else builtins.match "${lib.escapeRegex prefix}\\.([0-9]{1,3})" a;
+      match = if a == null then null else builtins.match "${lib.escapeRegex prefix}\\.([0-9]{1,3})" a;
+      octet = lib.toInt (lib.head match);
     in
-    octet != null && lib.toInt (lib.head octet) >= 2 && lib.toInt (lib.head octet) <= 254;
+    match != null && octet >= 2 && octet <= 254;
+
+  # The flags the framework itself adds: ownership, the data bind (users.nix), credentials.
+  # Anything else, including an entry with several flags in it, breaks the isolation.
+  frameworkFlags =
+    name: c:
+    [ ownershipFlag ]
+    ++ lib.optional (
+      c.dataDir != null && c.privateUsers != "no"
+    ) "--bind=${import ./host-dir.nix name}:${c.dataDir}:owneridmap"
+    ++ map (id: "--load-credential=${id}:${host.sops.secrets.${id}.path}") c.credentials;
+
+  # Each option a container could use to regain host privileges, with whether it is left alone.
+  containerAssertions =
+    name: c:
+    lib.mapAttrsToList
+      (option: ok: {
+        assertion = ok;
+        message = "containers.${name}.${option} would give the container host privileges.";
+      })
+      {
+        inherit (c) privateNetwork;
+        privateUsers = c.privateUsers == "pick";
+        hostBridge = c.hostBridge == null;
+        interfaces = c.interfaces == [ ];
+        macvlans = c.macvlans == [ ];
+        extraVeths = c.extraVeths == { };
+        additionalCapabilities = c.additionalCapabilities == [ ];
+        enableTun = !c.enableTun;
+        allowedDevices = c.allowedDevices == [ ];
+        bindMounts = c.bindMounts == { };
+        forwardPorts = c.forwardPorts == [ ];
+        # The flags are word-split, so whitespace in a dataDir or credential name would add flags.
+        extraFlags =
+          lib.sort lib.lessThan c.extraFlags == lib.sort lib.lessThan (frameworkFlags name c)
+          && lib.all (f: builtins.match "[^[:space:]]*" f != null) c.extraFlags;
+      };
+
+  # The name becomes a host user, group, and directory, and nspawn gets the dataDir in a flag.
+  validDataDir =
+    d:
+    builtins.match "(/[A-Za-z0-9_.-]+)+" d != null
+    && !lib.any (s: s == "." || s == "..") (lib.splitString "/" d);
+
+  # NixOS limits the name's length itself. Group members or another uid would merge into the
+  # container's own host user and group.
+  validationAssertions =
+    name: c:
+    let
+      group = host.users.groups.${name};
+    in
+    [
+      {
+        assertion = builtins.match "[a-z][a-z0-9-]*" name != null;
+        message = "containers.${name}: the name must match [a-z][a-z0-9-]*.";
+      }
+      {
+        assertion = c.dataDir == null || validDataDir c.dataDir;
+        message = "containers.${name}.dataDir must be a normalised absolute path of letters, digits, `_`, `.`, `-` and `/`, with no `..` or trailing slash.";
+      }
+      {
+        assertion = group.members == [ ] && group.gid == c.uid;
+        message = "containers.${name}: the host already has a user or group called ${name}, which would merge with the container's. Rename the container.";
+      }
+    ];
 
   dnsInterfaces = lib.pipe config.containers [
     (lib.filterAttrs (_: c: c.config.containerFirewall.allowDns))
@@ -94,35 +159,25 @@ in
         message = "Give each container in `containers` a unique localAddress in ${subnet}, other than ${hostAddress}.";
       }
       {
-        assertion = lib.all (
-          c:
-          c.privateNetwork
-          && c.privateUsers == "pick"
-          && c.hostBridge == null
-          && c.interfaces == [ ]
-          && c.macvlans == [ ]
-          && c.extraVeths == { }
-          && c.additionalCapabilities == [ ]
-          && !lib.any (lib.hasPrefix "--network-") c.extraFlags
-          && !lib.any (lib.hasPrefix "--private-") (lib.remove ownershipFlag c.extraFlags)
-          && !lib.any (lib.hasPrefix "--capability") c.extraFlags
-        ) containers;
-        message = "Containers keep their private network and user namespace, and only get their ve-<name> interface, because the host's rules don't cover anything else.";
+        assertion = config.networking.nftables.enable && config.networking.firewall.filterForward;
+        message = "Containers need networking.nftables.enable and networking.firewall.filterForward, or the host forwards their traffic unfiltered.";
       }
       {
         assertion = lib.all (a: config.containers ? ${a.src}) allowed;
         message = "containerFirewall.allowFrom names a container that isn't in `containers`.";
       }
-    ];
+    ]
+    ++ lib.concatLists (lib.mapAttrsToList containerAssertions config.containers)
+    ++ lib.concatLists (lib.mapAttrsToList validationAssertions config.containers);
 
     boot.kernel.sysctl."net.ipv4.conf.all.forwarding" = 1;
 
-    # Containers resolve through the host, so their lookups also leave over TLS. Root in a
-    # container can flush its firewall, so the host only opens DNS to those that asked for it.
     # Container files keep their in-container UIDs on disk, which can match host users.
     systemd.tmpfiles.rules = [ "d /var/lib/nixos-containers 0700 root root -" ];
 
+    # Containers resolve through the host, so their lookups also leave over TLS.
     services.resolved.settings.Resolve.DNSStubListenerExtra = hostAddress;
+    # Root in a container can flush its firewall, so the host only opens DNS to those that asked.
     networking.firewall.extraInputRules = lib.mkIf (dnsInterfaces != [ ]) ''
       iifname { ${lib.concatStringsSep ", " dnsInterfaces} } meta l4proto { tcp, udp } th dport 53 accept
     '';

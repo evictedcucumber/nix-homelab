@@ -10,7 +10,7 @@ let
 
   privateRanges = "{ 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 }";
 
-  exposed = lib.filterAttrs (_: c: c.lan.address != null) config.containers;
+  exposed = lib.filterAttrs (_: c: c.lan.address != null && c.localAddress != null) config.containers;
 
   match =
     p:
