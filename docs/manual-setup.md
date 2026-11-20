@@ -14,9 +14,9 @@ otherwise. Each step starts with **On:**, naming where it runs:
 | **Host**         | A shell on the host: SSH in as `captain` from the control node, or its console    |
 | **Host console** | A VM's console in Hyper-V Manager                                                |
 
-**(NixOS-WSL)** marks control-node steps that only work from NixOS-WSL on the Hyper-V PC.
-A standalone NixOS control node can't manage any host yet. Hosts have no `nixos-rebuild`
-and can't build, so never run a build on one.
+**(NixOS-WSL)** marks control-node steps that only work from NixOS-WSL on the Hyper-V PC,
+which is why a standalone NixOS control node can't manage any host yet. See
+[Machines](hosts.md#machines).
 
 ## Back these up
 
@@ -30,7 +30,7 @@ and can't build, so never run a build on one.
 
 ## 1. Control node, once
 
-The control node's own setup. Its NixOS configuration isn't in this repo.
+The control node's own setup, which isn't in this repo.
 
 ### Nix settings for the tests
 
@@ -58,8 +58,9 @@ Needs flakes, enabled by the [Nix settings](#nix-settings-for-the-tests) above.
 nix develop
 ```
 
-It provides `just`, `sops`, `age`, `ssh-to-age`, `mkpasswd` and the formatters, and
-installs the Git pre-commit hook. With [direnv](https://direnv.net), run `direnv allow`
+It provides `just`, `lefthook`, `nixos-rebuild`, the `nixd` language server, `sops`, `age`,
+`ssh-to-age`, `mkpasswd`, `vulnix`, `yq` and the formatters, and installs the Git
+[pre-commit hook](testing.md#pre-commit-checks). With [direnv](https://direnv.net), run `direnv allow`
 once instead and it loads automatically.
 
 ### Control-node SSH key
@@ -178,11 +179,11 @@ Do this once per VM, on the Hyper-V PC, from NixOS-WSL. The ISO installs the SSH
    just vm create tcyclops
    ```
 
-   The ISO **wipes the disk with no prompt**. It only checks that it runs under Hyper-V, so
-   attach it only to its own VM, never to a Debian one. The ISO goes in your Windows
-   Downloads folder. To put it elsewhere on a Windows drive:
-   `just iso_dir=/mnt/e/isos vm create tcyclops`. Pass `-Force` or `-Reinstall` after the VM
-   name for those script options.
+   The ISO **wipes the disk with no prompt**, so attach it only to its own VM. It goes in
+   your Windows Downloads folder. To put it elsewhere on a Windows drive:
+   `just iso_dir=/mnt/e/isos vm create tcyclops`. If creating the VM fails, the script
+   removes what it created, so you can run it again. What the ISO and flags do is in
+   [vms.md](vms.md#the-install-iso).
 
 2. **On:** control node (NixOS-WSL), then Windows. Enable forwarding on the new switches,
    with another UAC prompt:
@@ -193,32 +194,26 @@ Do this once per VM, on the Hyper-V PC, from NixOS-WSL. The ISO installs the SSH
 
 3. [Rekey and deploy](#rekey-and-deploy).
 
-To throw away `dcyclops` and start again, which is refused for `tcyclops`, run this on the
-control node (NixOS-WSL), then Windows:
-
-```bash
-just vm rebuild dcyclops
-```
-
-A VM installed before a layout change in `modules/nixos/hyperv-lvm.nix` must be reinstalled
-from a new ISO before its next deploy.
+To throw away `dcyclops` and start again, run `just vm rebuild dcyclops` on the control
+node (NixOS-WSL), then Windows. See [vms.md](vms.md#rebuild-destroy-and-compact), and
+[Changing the disk layout](vms.md#changing-the-disk-layout) for when a reinstall is needed.
 
 ### Rekey and deploy
 
 **On:** control node, except the fingerprint check, which is on the host console. Rekeying
 or deploying to `tcyclops` or `dcyclops` needs NixOS-WSL.
 
-A new install has a new SSH host key, so it can't decrypt `secrets/<host>.yaml` yet, and
-its Technitium container keeps restarting until you rekey. `just deploy`
-refuses until it is done. Do this after every install, including `just vm rebuild`:
+A new install has a new SSH host key, so it can't decrypt `secrets/<host>.yaml` yet. Do
+this after every install, including `just vm rebuild`, and before any deploy, reboot or
+compact, which refuse a host whose key isn't pinned:
 
 ```bash
 just secrets-rekey tcyclops
 ```
 
-It fetches the host's public key over SSH and shows its fingerprint. On the host console,
-run `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` and compare, because a first
-connection can't prove whose key it is. Then deploy:
+It shows the host's key fingerprint. On the host console, run
+`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` and compare, then answer yes to pin the
+key. See [After a reinstall](secrets.md#secrets-and-passwords). Then deploy:
 
 ```bash
 just deploy tcyclops
@@ -231,7 +226,11 @@ first.
 
 **On:** control node.
 
-Run the steps in this order. Steps 2 and 4 need NixOS-WSL for a VM.
+For a host already installed from an earlier version of this repo, such as `tcyclops` or
+`dcyclops` before the password and secrets changes: it has `captain`, accepts the control
+node's SSH key, and has the current disk layout (see
+[vms.md](vms.md#changing-the-disk-layout)). A host without those is reinstalled from the
+ISO instead. Run the steps in this order. Steps 2 and 4 need NixOS-WSL for a VM.
 
 1. Run `just set-password` for `captain` and `riley`, and commit. Evaluation fails without
    them.
@@ -248,7 +247,7 @@ Run the steps in this order. Steps 2 and 4 need NixOS-WSL for a VM.
 
 | When                              | Where                                       | Do                                                                |
 | --------------------------------- | ------------------------------------------- | ----------------------------------------------------------------- |
-| After a NixOS-WSL restart         | Control node (NixOS-WSL), then Windows      | `just vm forwarding enable`, because Windows resets forwarding on the WSL adapter |
+| After a NixOS-WSL restart         | Control node (NixOS-WSL), then Windows      | `just vm forwarding enable`, [as explained here](networking.md)   |
 | Changing a login password         | Control node                                | `just set-password <user>`, commit, deploy                        |
 | Changing a service password       | Control node                                | [Edit the secrets](#service-passwords), deploy                    |
 | After reinstalling a host         | Control node, and host console              | [Rekey and deploy](#rekey-and-deploy)                             |
@@ -273,9 +272,6 @@ password in the web interface, logged in with the old one, then put the new one 
 deploy. If `technitium-dns-server-settings` already failed on a mismatch, fix it and run
 `sudo nixos-container run technitium -- systemctl restart technitium-dns-server-settings`
 on the host.
-
-Never keep a decrypted file in the repo. `.gitignore` blocks the usual names (`*.dec`,
-`*.decrypted`, `keys.txt`).
 
 ### After a compromise
 
@@ -317,12 +313,12 @@ public key. A normal deploy can't deliver the new key, so:
 1. On the control node, move the old key aside, run `just signing-key`, and commit the new
    public file.
 2. Build the host and copy its closure over as a file, then import it on the host as root,
-   which needs no signature. The first three commands run on the control node, the rest
-   on the host console:
+   which needs no signature. `<out>` is the store path the build prints. The first three
+   commands run on the control node, the rest on the host console:
 
    ```bash
-   out=$(nix build --no-link --print-out-paths .#nixosConfigurations.<host>.config.system.build.toplevel)
-   nix-store --export $(nix-store --query --requisites "$out") > closure.nar
+   nix build --no-link --print-out-paths .#nixosConfigurations.<host>.config.system.build.toplevel
+   nix-store --export $(nix-store --query --requisites <out>) > closure.nar
    scp -i ~/.ssh/nix-homelab-control-node.key closure.nar captain@<address>:
    # on the host:
    sudo nix-store --import < closure.nar

@@ -2,10 +2,10 @@
 
 `modules/nixos/minimal.nix` keeps hosts to a server's package set, using the nixpkgs
 minimal profile. Hosts have no man pages or other docs, `git`, `vim`, `htop`, `rsync`,
-`strace`, or copy of nixpkgs, and `nano` is the only editor. Of the NixOS tools, only
-`nixos-generate-config` stays, for `just hardware-config`. Add a package a host really
-needs to `environment.systemPackages`, then deploy it. There's no `nixos-rebuild` on the
-hosts, so to go back, boot an earlier generation or deploy an earlier commit.
+`strace`, NixOS tools, or copy of nixpkgs, and `nano` is the only editor. Add a package a
+host really needs to `environment.systemPackages`, then deploy it. There's no
+`nixos-rebuild` on the hosts, so to go back, boot an earlier generation or deploy an
+earlier commit.
 
 ## Packages from stable
 

@@ -2,21 +2,27 @@
 
 `modules/containers/framework/` sets up
 [NixOS containers](https://nixos.org/manual/nixos/stable/#ch-containers). Nothing changes
-on a host until it declares one in its `configuration.nix`, which only needs a unique
+on a host until a container is listed in `modules/containers/default.nix`. Each one lives
+in its own `modules/containers/<name>/`, imports `../framework`, and only needs a unique
 address in `10.233.0.0/24` (the host is `10.233.0.1`), a unique `uid` in 3000-3999 and a
-name of up to 11 characters.
+name of up to 11 characters, matching `[a-z][a-z0-9-]*`. Taken so far: `10.233.0.2` and
+uid 3000 (`technitium`).
 Name it after its service: the name is also its hostname, under the host's domain, so
 the one below is `web.homelab.zezura.cc` inside the container.
 
 ```nix
-containers.web = {
-  localAddress = "10.233.0.2";
-  uid = 3001;
-  config = {
-    services.nginx.enable = true;
-    networking.firewall.allowedTCPPorts = [ 80 ];
+{
+  imports = [ ../framework ];
+
+  containers.web = {
+    localAddress = "10.233.0.3";
+    uid = 3001;
+    config = {
+      services.nginx.enable = true;
+      networking.firewall.allowedTCPPorts = [ 80 ];
+    };
   };
-};
+}
 ```
 
 The host's modules don't apply inside a container, so the SSH settings stop
@@ -31,8 +37,9 @@ The framework also adds options to each container, besides the NixOS ones:
 | Option                                | Effect                                                              |
 | ------------------------------------- | ------------------------------------------------------------------- |
 | `containers.<name>.lan`               | `address` and `ports`: forwards ports from the host's network, in a `<name>-dnat` nftables table |
+| `containers.<name>.lan.hostNumber`    | Last octet of its LAN address on the host's `lan.prefix`, unique and not the host's or the gateway's. Without it the LAN can't reach it. Taken: 3 (`technitium`) |
 | `containers.<name>.uid`               | Required, unique, 3000-3999: the UID and GID of the container's user on the host, and 1000 inside |
-| `containers.<name>.dataDir`           | Path in the container that the host keeps at `/var/lib/<name>`, owned by that user |
+| `containers.<name>.dataDir`           | Path in the container that the host keeps at `/var/lib/container-data/<name>`, owned by that user. Must be a normalised absolute path with no `..` or trailing slash |
 | `containers.<name>.credentials`       | Sops secret ids, loaded into the container under the same names     |
 | `containers.<name>.restartAlways`     | Restarts the container when it stops, true by default               |
 
@@ -47,7 +54,11 @@ log retention and minimal profile.
 3. Add the directory to the imports in `modules/containers/default.nix`.
 4. To reach it from the host's network, list its `lan.ports` and set
    `lan.hostNumber`, an unused last octet other than the host's (`2`) and the gateway's
-   (`1`). A host with a `lan.prefix` then gets the address.
+   (`1`). A host with a `lan.prefix` then gets the address. The host only forwards
+   from private ranges to it, and the host itself can't reach a container through that
+   address, so use the container's `10.233.0.x` one.
+5. An assertion fails the build if the name matches a user or group the host already has,
+   such as `media`, because they would merge. Rename the container.
 
 Each container has its own firewall, inside the container, which drops everything in and
 out, including DNS. Outbound traffic has to pass both that firewall and the host's, so
@@ -58,7 +69,7 @@ allowing something on one side changes nothing until the other allows it too:
 | DNS                  | `containerFirewall.allowDns = true;`                         | Nothing, this opens it there too                                   |
 | Outbound connections | `containerFirewall.extraOutputRules = "tcp dport 443 accept";` | `networking.firewall.extraForwardRules = ''iifname "ve-web" tcp dport 443 accept'';` |
 | Inbound from the host | `networking.firewall.allowedTCPPorts = [ 80 ];`              | Nothing, the host can connect to its containers                    |
-| Inbound from another container | `containerFirewall.allowFrom.web = [ 8080 ];`, in the destination, naming the source | Nothing, this opens the port there too and forwards only it, from only `web` |
+| Inbound from another container | `containerFirewall.allowFrom.web = [ 8080 ];`, in the destination, naming the source. TCP only | Nothing, this opens the port there too and forwards only it, from only `web` |
 
 Root in a container can flush that container's firewall, so treat it as policy for what
 the container should do, and the host's rules as the limit on a compromised one. The host
@@ -95,16 +106,20 @@ named `technitium` at `10.233.0.2`. Clients reach it on its own address (see
 | DNS | 53, UDP and TCP, plain |
 | Web interface | 443 over HTTPS, with port 80 redirecting to it |
 
+From another machine (`dig` isn't installed on the hosts):
+
 ```bash
 dig @172.16.0.3 example.com
 ```
 
-The web interface is at `https://172.16.0.3/`. Its certificate is self-signed, so browsers
-warn about it. Log in as `admin`. The password is `technitium-admin-password` in
+Ports 80 and 443 are open to every private range by design, so any client on the LAN can
+reach the web interface, at `https://172.16.0.3/`. Its certificate is self-signed, so
+browsers warn about it. Log in as `admin`. The password is `technitium-admin-password` in
 `secrets/<host>.yaml`, and the server only reads it on its first start. It won't start if
-the secret is empty. Changing the secret later doesn't change the password: change it in
-the web interface first, as in the [rotation order](manual-setup.md#service-passwords). You
-can set up 2FA in the web interface.
+the secret is empty or has more than one line; a trailing newline is ignored. Changing the
+secret later doesn't change the password: change it in the web interface first, as in the
+[rotation order](manual-setup.md#service-passwords). You can set up 2FA in the web
+interface.
 
 Settings come from `dns-server.nix` and are applied through the API on every start by
 `technitium-dns-server-settings`. Logs go to the journal, and the update check is off.

@@ -9,7 +9,8 @@ Both VMs sit behind `NixHomelabNAT` on `172.16.0.0/16`, which
 `just vm create` creates if it's missing. The Debian lab stays on `10.0.1.0/24` and
 `10.0.2.0/24` behind its own `HomelabNAT` on `10.0.0.0/16`, and the scripts here never
 change or remove any NAT. Each host holds the `.1` address of its VM's subnet as the
-gateway, and the VMs use static addresses because internal switches have no DHCP.
+gateway, and `just vm create` stops if it can't set it. The VMs use static addresses because
+internal switches have no DHCP.
 
 Microsoft [supports only one NAT per host](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/setup-nat-network),
 and warns that creating more leaves the system in an unknown state. Running both labs
@@ -20,16 +21,23 @@ the WSL and Default Switch subnets from the same private range.
 
 Nothing here changes NixOS-WSL itself. Its default route already goes through Windows,
 so it needs no routes of its own. `just` uses addresses directly, so it needs no
-SSH config. It keeps host keys in `~/.ssh/known_hosts.d/`, one file per address, and
-never touches `~/.ssh/known_hosts`. Builds only add to the control node's Nix store, and
-every deploy activates on its target.
+SSH config. Builds only add to the control node's Nix store, and every deploy activates
+on its target.
 
-`just` trusts a host's key the first time it connects, and refuses it if it later
-changes. Reinstalling a VM changes its key, so `just vm create` and `just vm rebuild`
-remove the old one.
+After a NixOS-WSL restart, run `just vm forwarding enable` again, because Windows resets
+forwarding on the WSL adapter.
 
-After a NixOS-WSL restart, run `just vm forwarding enable` again, because Windows resets forwarding on
-the WSL adapter.
+## SSH host keys
+
+`just` keeps host keys in `~/.ssh/known_hosts.d/<address>`, one file per address, and never
+touches `~/.ssh/known_hosts`. It refuses a host whose key is unknown or has changed. The
+only way a key is pinned is `just secrets-rekey <host>`: it fetches the key with
+`ssh-keyscan`, shows its fingerprint, and writes the file only after you confirm it matches
+`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the host's console.
+
+A reinstall changes the key, so `just vm create` and `just vm rebuild` remove the old one.
+After any install, run `just secrets-rekey <host>` before `just deploy`, `just reboot` or
+`just vm compact`, which all fail until then.
 
 ## Service addresses
 

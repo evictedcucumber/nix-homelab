@@ -1,6 +1,51 @@
-# Working on a host
+# Hosts
 
-## Users
+## Machines
+
+| Machine         | What it is                      | Where it runs                  | Role                                          |
+| --------------- | ------------------------------- | ------------------------------ | --------------------------------------------- |
+| Control node    | NixOS-WSL, or a NixOS machine   | Windows PC, or a separate PC   | Runs `just`, builds, signs and deploys, and holds the keys |
+| Windows PC      | Windows with Hyper-V            | On its own                     | Hosts the three VMs below                     |
+| `tcyclops`      | Hyper-V VM                      | Windows PC                     | Long-lived test VM                            |
+| `dcyclops`      | Hyper-V VM                      | Windows PC                     | Throwaway dev VM, rebuilt whenever needed     |
+| `dev`           | Hyper-V VM                      | Windows PC                     | Temporary desktop for testing `dcyclops`      |
+
+A physical production host, `cyclops`, is planned and will be added later. To add a host,
+see [adding-a-host.md](adding-a-host.md). The VMs are described in [vms.md](vms.md).
+
+The control node's own configuration isn't in this repo. The Hyper-V recipes and reaching
+the VMs need NixOS-WSL on the Windows PC, because the VMs sit on internal Hyper-V switches
+behind its NAT. A standalone NixOS control node can't manage any host yet.
+
+These VMs mirror the Debian `tcyclops` and `dcyclops` from the `homelab` repo and
+run alongside them. Both labs use the same FQDNs, and only the Hyper-V VM names differ:
+
+| Debian VM name               | Nix VM name                        |
+| ---------------------------- | ---------------------------------- |
+| `tcyclops.homelab.zezura.cc` | `[nix] tcyclops.homelab.zezura.cc` |
+| `dcyclops.homelab.zezura.cc` | `[nix] dcyclops.homelab.zezura.cc` |
+
+## Repository layout
+
+| Path              | Purpose                                                                  |
+| ----------------- | ------------------------------------------------------------------------ |
+| `flake.nix`       | Hosts, install ISOs, dev shell, formatter and checks                     |
+| `hosts/<name>/`   | Per-host configuration                                                   |
+| `modules/nixos/`  | Config shared between hosts, and the unattended installer                |
+| `modules/containers/` | The container framework, the in-container modules, and each container |
+| `home/`           | Home Manager config for each user                                        |
+| `scripts/`        | `deploy.sh`, `secrets.sh`, `check-secrets.sh`, the test runner, and Hyper-V network and VM setup |
+| `secrets/`        | Per-host sops files holding the service passwords                        |
+| `users/`          | Login password hashes, one `<user>.hash` each, created by `just set-password` |
+| `keys/`           | Public halves of the deploy signing keys                                 |
+| `tests/`          | NixOS tests, run by `just test`                                          |
+| `treefmt.nix`     | Formatters and linters run by `nix fmt`                                  |
+| `justfile`        | Common commands                                                          |
+| `docs/`           | How each part works, and the manual setup checklist                      |
+
+## Working on a host
+
+### Users
 
 | User      | UID and GID | Sudo               | Login                               |
 | --------- | ----------- | ------------------ | ----------------------------------- |
@@ -18,16 +63,20 @@ SSH only accepts public keys, and only for `captain`. Keys must be set in
 `modules/nixos/common.nix`, because `sshd` ignores `~/.ssh/authorized_keys`. Forwarding
 and tunnels are off, so `ssh -L`, `-R`, `-D` and `-A` won't work. To give `riley` SSH
 access, add a key for that user and add `riley` to `AllowUsers`. Sessions whose client
-stops responding close after 10 minutes, and more than 30 new SSH connections a minute
-from one address are dropped.
+stops responding to keepalives are closed after about 10 minutes (`ClientAliveInterval`
+600 times `ClientAliveCountMax` 1). Idle but responsive sessions stay open. New SSH
+connections from one address are limited to a burst of 5, then one every 2 seconds (30 a
+minute), and the rest are dropped.
 
 Home Manager manages each user's environment, and deploys with the system. Put settings
 for everyone in `home/common.nix`, and for one user in `home/<user>.nix`. Packages in
 `home.packages` go to that user only, so use them rather than the system list where you
 can. Set `home.stateVersion` once and leave it. A file Home Manager needs to replace is
-renamed with `.hm-bak`. If a deploy fails on `home-manager-<user>.service`, check
-`journalctl -u home-manager-<user>`. A new user also needs adding to the list in
-`modules/nixos/home-manager.nix`.
+renamed with `.hm-bak`, replacing an older backup. If a deploy fails on `home-manager-<user>.service`, check
+`journalctl -u home-manager-<user>`. The login users are listed in
+`modules/nixos/login-users.nix`, which Home Manager, the `media` group, the Nix daemon's
+allowed users and the password-hash check all use. A new user also needs an account in
+`modules/nixos/common.nix` and a `home/<user>.nix`.
 
 `modules/nixos/firewall.nix` drops everything in, out and forwarded except inbound SSH
 and outbound NTP, NTS and DNS over TLS, plus their replies. Hosts can't start any other
@@ -40,7 +89,7 @@ to Quad9 while Cloudflare is down, and returns to Cloudflare when it recovers. T
 plain DNS fallback, and the firewall blocks outbound port 53. `chrony` uses
 `time.cloudflare.com` over NTS.
 
-## Logs
+### Logs
 
 Logs stay on the host, so root on a host can erase that host's logs, and anything that wipes
 the host takes them too. Their size is limited, so they can't fill the disk:

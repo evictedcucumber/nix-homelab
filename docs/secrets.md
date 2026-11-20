@@ -28,17 +28,16 @@ and `.gitignore` blocks the usual names (`*.dec`, `*.decrypted`, `keys.txt`).
 
 **After a reinstall.** A new install has a new host key, which can't decrypt anything yet,
 so its Technitium container fails and restarts until you rekey.
-`just secrets-rekey <host>` fetches the host's public key over SSH, shows its fingerprint
-and asks you to confirm it matches `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on
-the host's console, because a first connection can't prove whose key it is. It then
-replaces the recipient marked `# host` in `.sops.yaml`, keeping every other recipient such
-as a second admin key, and re-encrypts `secrets/<host>.yaml`. `just vm create` prints this
-step, and `just deploy` checks the host's key is a recipient first and refuses, naming this
-recipe, if it isn't. Both need the dev shell, for `ssh-to-age`.
+`just secrets-rekey <host>` pins the host's SSH key after you check its fingerprint on the
+host's console (see [SSH host keys](networking.md#ssh-host-keys)), then replaces the
+recipient marked `# host` in `.sops.yaml`, keeping every other recipient such as a second
+admin key, and re-encrypts `secrets/<host>.yaml`. `just vm create` prints this step, and
+`just deploy` checks the host's key is a recipient first and refuses, naming this recipe,
+if it isn't. Both need the dev shell, for `ssh-to-age`. The steps are in
+[`manual-setup.md`](manual-setup.md#rekey-and-deploy).
 
-Rekeying doesn't change the values, and the old ciphertext stays in git history. After
-reinstalling a compromised host, or if a key leaked, also change the values with
-`sops secrets/<host>.yaml`, then deploy.
+Rekeying doesn't change the values, and the old ciphertext stays in git history. After a
+compromise, [change them too](manual-setup.md#after-a-compromise).
 
 The steps for all of this, and for moving an existing host here, are in
 [`manual-setup.md`](manual-setup.md).
