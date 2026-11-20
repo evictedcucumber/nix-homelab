@@ -152,8 +152,9 @@ Commit them. Run `just set-password <user>` again to change one, then deploy.
 
 **On:** control node.
 
-If `secrets/<host>.yaml` is missing, create it with a random Technitium admin
-password, encrypted for the admin key only. It never replaces a file. `secrets/tcyclops.yaml` and
+If `secrets/<host>.yaml` is missing, create it, encrypted for the admin key only. It asks
+twice for each service password, such as the Technitium admin password, so generate them in
+your password manager and keep them there. It never replaces a file. `secrets/tcyclops.yaml` and
 `secrets/dcyclops.yaml` already exist.
 
 ```bash
