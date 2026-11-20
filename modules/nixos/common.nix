@@ -6,6 +6,7 @@
 }:
 let
   adminUser = "captain";
+  loginUsers = import ./login-users.nix;
   # Hashes are public, so the check stops a weak scheme and a missing file.
   hashFile = name: ../../users + "/${name}.hash";
   passwordHash =
@@ -14,19 +15,13 @@ let
       file = hashFile name;
     in
     if builtins.pathExists file then lib.trim (builtins.readFile file) else null;
-  badLogins =
-    lib.filter
-      (
-        name:
-        let
-          hash = config.users.users.${name}.hashedPassword;
-        in
-        hash == null || !lib.hasPrefix "$y$" hash
-      )
-      [
-        adminUser
-        "riley"
-      ];
+  badLogins = lib.filter (
+    name:
+    let
+      hash = config.users.users.${name}.hashedPassword;
+    in
+    hash == null || !lib.hasPrefix "$y$" hash
+  ) loginUsers;
 in
 {
   time.timeZone = "Africa/Johannesburg";
@@ -52,6 +47,12 @@ in
       auto-optimise-store = true;
       # Only root is trusted, so a deploy must arrive signed with a key in keys/.
       trusted-users = [ "root" ];
+      # Containers get the daemon socket, so only the host's own users may use it.
+      allowed-users = [
+        "root"
+        "@wheel"
+      ]
+      ++ loginUsers;
       require-sigs = true;
       trusted-public-keys = [
         "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY="
