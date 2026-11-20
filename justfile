@@ -5,9 +5,11 @@ export DEPLOY_USER := ssh_user
 signing_key := "~/.config/nix-homelab/signing.key"
 
 # Offer only the control node's key. Keep host keys in their own directory, one file per
-# address, so ~/.ssh/known_hosts is left untouched. A key is trusted the first time, and a
-# later change is refused.
-export NIX_SSHOPTS := "-i " + ssh_key + " -o IdentitiesOnly=yes -o UserKnownHostsFile=~/.ssh/known_hosts.d/%h -o StrictHostKeyChecking=accept-new"
+# address, so ~/.ssh/known_hosts is left untouched. Unknown and changed keys are refused: a
+# key is only pinned by 'just secrets-rekey', after its fingerprint is checked on the host's
+# console. Connections to a host share one for a minute, so a deploy stays under the host's
+# SSH rate limit.
+export NIX_SSHOPTS := "-i " + ssh_key + " -o IdentitiesOnly=yes -o UserKnownHostsFile=~/.ssh/known_hosts.d/%h -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o ControlMaster=auto -o ControlPath=~/.ssh/nix-homelab-%C -o ControlPersist=60"
 
 powershell := "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
 
@@ -20,7 +22,7 @@ elevated := powershell + ' -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -
 
 # List available recipes
 default:
-    @just --list
+    @{{ just_executable() }} --list
 
 # Format all files
 fmt:
@@ -48,11 +50,11 @@ build host:
     nix build .#nixosConfigurations.{{ host }}.config.system.build.toplevel
 
 # Build locally, sign, copy and activate on the remote host, then offer a reboot if it needs one
-deploy host: (_require-hardware-config host) _known-hosts-dir && (_offer-reboot host)
+deploy host: _known-hosts-dir && (_offer-reboot host)
     scripts/deploy.sh switch {{ host }}
 
 # Activate on the remote host until its next reboot, to try a risky change
-deploy-test host: (_require-hardware-config host) _known-hosts-dir
+deploy-test host: _known-hosts-dir
     scripts/deploy.sh test {{ host }}
 
 # Reboot the host, which also drops a deploy-test
@@ -69,22 +71,26 @@ iso host out=iso_dir:
 vm action *args:
     @{{ just_executable() }} iso_dir="{{ iso_dir }}" ssh_user="{{ ssh_user }}" ssh_key="{{ ssh_key }}" powershell="{{ powershell }}" _vm-{{ action }} {{ args }}
 
-# Replace a host's hardware config with one generated on the host
-hardware-config host: _known-hosts-dir
-    address=$(scripts/deploy.sh address {{ host }}) && ssh $NIX_SSHOPTS "{{ ssh_user }}@$address" nixos-generate-config --show-hardware-config > hosts/{{ host }}/hardware-configuration.nix.tmp
-    mv hosts/{{ host }}/hardware-configuration.nix.tmp hosts/{{ host }}/hardware-configuration.nix
-
 # Create the deploy signing key if missing, and write its public half to keys/
 signing-key:
     #!/usr/bin/env bash
     set -euo pipefail
     key={{ signing_key }}
-    if [ ! -e "$key" ]; then
-        mkdir -p -m 700 "$(dirname "$key")"
-        (umask 077 && nix key generate-secret --key-name nix-homelab-1 > "$key")
+    dir=$(dirname "$key")
+    tmp=
+    pub_tmp=
+    trap 'rm -f "$tmp" "$pub_tmp"' EXIT
+    if [ ! -s "$key" ]; then
+        mkdir -p -m 700 "$dir"
+        tmp=$(mktemp "$dir/.signing.XXXXXX")
+        nix key generate-secret --key-name nix-homelab-1 > "$tmp"
+        mv "$tmp" "$key"
         echo "Created $key. Back it up: see docs/manual-setup.md."
     fi
-    nix key convert-secret-to-public < "$key" > keys/nix-homelab-signing.pub
+    pub_tmp=$(mktemp keys/.signing.XXXXXX)
+    nix key convert-secret-to-public < "$key" > "$pub_tmp"
+    chmod 644 "$pub_tmp"
+    mv "$pub_tmp" keys/nix-homelab-signing.pub
 
 # Scan a host's closure for known CVEs, built on this machine. Exit 2 means findings.
 vulnix host:
@@ -102,7 +108,7 @@ vulnix host:
 secrets-init host:
     scripts/secrets.sh init {{ host }}
 
-# Encrypt a host's secrets for its current SSH host key, fetched over SSH, so it can decrypt them after a reinstall
+# Fetch a host's SSH key with ssh-keyscan and pin it after you check its fingerprint on the host's console, then encrypt its secrets for it
 secrets-rekey host: _known-hosts-dir
     address=$(scripts/deploy.sh address {{ host }}) && scripts/secrets.sh rekey {{ host }} "$address"
 
@@ -127,12 +133,12 @@ set-password user:
 clean:
     rm -f result result-*
 
-# Build a VM's ISO, create and start it, and forget its old host key
+# Build a VM's ISO, create it, install, detach the ISO, start it, and forget its old host key
 [arg("host", pattern="tcyclops|dcyclops|dev")]
 [private]
 _vm-create host *flags: (iso host iso_dir) _known-hosts-dir
     dir="{{ iso_dir }}"; dir="${dir:-$({{ downloads }})}" && {{ elevated }} "$(wslpath -wa scripts/hyper-v/create-nix-vm.ps1)" -VM {{ host }} -IsoPath "$(wslpath -wa "$dir/{{ host }}-nix-auto.iso")" -Start {{ flags }}
-    @if [ {{ host }} != dev ]; then rm -f ~/.ssh/known_hosts.d/"$(scripts/deploy.sh address {{ host }})" && echo "{{ host }} has a new SSH host key, so it can't decrypt its secrets yet. Once it has booted, run 'just secrets-rekey {{ host }}' and then 'just deploy {{ host }}'."; fi
+    @if [ {{ host }} != dev ]; then rm -f ~/.ssh/known_hosts.d/"$(scripts/deploy.sh address {{ host }})" && echo "{{ host }} has a new SSH host key, so it is no longer trusted and can't decrypt its secrets. Once it has booted, run 'just secrets-rekey {{ host }}' (compare the fingerprint on its console) and then 'just deploy {{ host }}'."; fi
 
 [arg("host", pattern="dcyclops|dev")]
 [private]
@@ -182,7 +188,3 @@ _offer-reboot host:
 [private]
 _known-hosts-dir:
     @mkdir -p ~/.ssh/known_hosts.d
-
-[private]
-_require-hardware-config host:
-    @if grep -qs '^# Placeholder' hosts/{{ host }}/hardware-configuration.nix; then echo "hosts/{{ host }} still has the placeholder hardware config: run 'just hardware-config {{ host }}' first" >&2; exit 1; fi

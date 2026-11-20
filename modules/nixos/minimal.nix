@@ -5,8 +5,6 @@
   imports = [ (modulesPath + "/profiles/minimal.nix") ];
 
   system.disableInstallerTools = true;
-  # `just hardware-config` runs this on the host.
-  system.tools.nixos-generate-config.enable = true;
 
   fonts.fontconfig.enable = false;
 
