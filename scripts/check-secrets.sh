@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # check-secrets.sh <path>...
 # Pre-commit check on the staged content (not the working tree) of the given paths: a
-# secrets file must be sops-encrypted, and no private key may be committed but the tests' age key.
+# secrets file must be sops-encrypted, and no private key may be committed.
 set -uo pipefail
 
 age_key='AGE-SECRET''-KEY-'
 # PEM or OpenSSH private keys, and Nix signing secrets (a name, then 64 bytes in base64).
 other_keys='-----BEGIN [A-Z ]*PRIVATE KEY-----|^[A-Za-z0-9._-]+:[A-Za-z0-9+/]{86}==$'
-allowed=tests/secrets/age-key.txt
 status=0
 
 fail() {
@@ -34,7 +33,7 @@ for path in "$@"; do
         fi
     fi
 
-    if [ "$path" != "$allowed" ] && grep -aq -- "$age_key" <<< "$content"; then
+    if grep -aq -- "$age_key" <<< "$content"; then
         fail "$path contains an age private key"
     fi
     if grep -aqE -- "$other_keys" <<< "$content"; then

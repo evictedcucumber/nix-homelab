@@ -8,7 +8,7 @@
 | Windows PC      | Windows with Hyper-V            | On its own                     | Hosts the three VMs below                     |
 | `tcyclops`      | Hyper-V VM                      | Windows PC                     | Long-lived test VM                            |
 | `dcyclops`      | Hyper-V VM                      | Windows PC                     | Throwaway dev VM, rebuilt whenever needed     |
-| `dev`           | Hyper-V VM                      | Windows PC                     | Temporary desktop for testing `dcyclops`      |
+| `dev`           | Hyper-V VM                      | Windows PC                     | Temporary desktop for trying `dcyclops`       |
 
 A physical production host, `cyclops`, is planned and will be added later. To add a host,
 see [adding-a-host.md](adding-a-host.md). The VMs are described in [vms.md](vms.md).
@@ -34,11 +34,10 @@ run alongside them. Both labs use the same FQDNs, and only the Hyper-V VM names 
 | `modules/nixos/`  | Config shared between hosts, and the unattended installer                |
 | `modules/containers/` | The container framework, the in-container modules, and each container |
 | `home/`           | Home Manager config for each user                                        |
-| `scripts/`        | `deploy.sh`, `secrets.sh`, `check-secrets.sh`, the test runner, and Hyper-V network and VM setup |
+| `scripts/`        | `deploy.sh`, `secrets.sh`, `check-secrets.sh`, and Hyper-V network and VM setup |
 | `secrets/`        | Per-host sops files holding the service passwords                        |
 | `users/`          | Login password hashes, one `<user>.hash` each, created by `just set-password` |
 | `keys/`           | Public halves of the deploy signing keys                                 |
-| `tests/`          | NixOS tests, run by `just test`                                          |
 | `treefmt.nix`     | Formatters and linters run by `nix fmt`                                  |
 | `justfile`        | Common commands                                                          |
 | `docs/`           | How each part works, and the manual setup checklist                      |

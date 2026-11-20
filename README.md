@@ -28,8 +28,7 @@ Run `just` to list the recipes:
 | -------------------------------------- | -------------------------------------------- |
 | `just fmt`                             | Format and lint with nixfmt, deadnix, statix |
 | `just pre-commit`                      | Run the pre-commit checks on every file      |
-| `just check`                           | Check formatting and evaluate every host     |
-| `just test [names]`                    | Run the tests a change can affect            |
+| `just check`                           | Run `nix flake check`                        |
 | `just update [input]`                  | Update flake inputs                          |
 | `just build <host>`                    | Build a host's system without activating it  |
 | `just set-password <user>`             | Write a login password's hash to `users/`    |
@@ -70,4 +69,4 @@ just deploy tcyclops
 | [`containers.md`](docs/containers.md)            | The container framework and Technitium DNS Server         |
 | [`secrets.md`](docs/secrets.md)                  | Service secrets and login passwords                       |
 | [`packages.md`](docs/packages.md)                | Adding packages, and taking one from stable               |
-| [`testing.md`](docs/testing.md)                  | Tests, pre-commit checks and the vulnerability scan       |
+| [`checks.md`](docs/checks.md)                    | `just check`, pre-commit checks and the vulnerability scan |

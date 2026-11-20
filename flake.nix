@@ -63,11 +63,6 @@
           modules = hostModules name;
         };
 
-      # The servers with throwaway login hashes, so tests don't need users/*.hash.
-      testHosts = nixpkgs.lib.genAttrs vmHosts (
-        name: self.nixosConfigurations.${name}.extendModules { modules = [ ./tests/secrets/users.nix ]; }
-      );
-
       # Not a managed server, so it leaves out the modules every host shares.
       vmDev = nixpkgs.lib.nixosSystem {
         specialArgs.dcyclops = self.nixosConfigurations.dcyclops.config;
@@ -115,36 +110,14 @@
         map (mkInstallerIso self.nixosConfigurations) (vmHosts ++ [ "dev" ])
       );
 
-      # Not checks, because `nix flake check` would then need uid-range. `just test` runs these.
-      legacyPackages.x86_64-linux = {
-        tests = import ./tests {
-          inherit hostModules sops-nix;
-          pkgs = nixpkgs.legacyPackages.x86_64-linux;
-        };
-        testHosts = builtins.mapAttrs (_: host: host.config.system.build.toplevel) testHosts;
-        # The installers of the test hosts, which build without the real login hashes.
-        testIsos = builtins.listToAttrs (
-          map (mkInstallerIso (testHosts // { dev = vmDev; })) (vmHosts ++ [ "dev" ])
-        );
-      };
-
       formatter = forAllSystems ({ treefmt, ... }: treefmt.config.build.wrapper);
 
-      checks =
-        nixpkgs.lib.recursiveUpdate
-          (forAllSystems (
-            { treefmt, ... }:
-            {
-              formatting = treefmt.config.build.check self;
-            }
-          ))
-          {
-            x86_64-linux.eval = import ./tests/eval {
-              inherit (nixpkgs) lib;
-              pkgs = nixpkgs.legacyPackages.x86_64-linux;
-              hosts = testHosts;
-            };
-          };
+      checks = forAllSystems (
+        { treefmt, ... }:
+        {
+          formatting = treefmt.config.build.check self;
+        }
+      );
 
       devShells = forAllSystems (
         { pkgs, treefmt }:

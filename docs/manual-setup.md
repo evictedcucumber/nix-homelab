@@ -32,27 +32,22 @@ which is why a standalone NixOS control node can't manage any host yet. See
 
 The control node's own setup, which isn't in this repo.
 
-### Nix settings for the tests
+### Nix settings
 
 **On:** control node.
 
-Flakes must be enabled before `nix develop` works, and the nspawn tests of `just test`
-need the other settings. Add them to the control node's own NixOS configuration, then run
+Flakes must be enabled before `nix develop` works. Add this to the control node's own NixOS configuration, then run
 `sudo nixos-rebuild switch` there:
 
 ```nix
-nix.settings = {
-  experimental-features = [ "nix-command" "flakes" "auto-allocate-uids" ];
-  auto-allocate-uids = true;
-  system-features = [ "nixos-test" "benchmark" "big-parallel" "kvm" "uid-range" ];
-};
+nix.settings.experimental-features = [ "nix-command" "flakes" ];
 ```
 
 ### Dev shell
 
 **On:** control node.
 
-Needs flakes, enabled by the [Nix settings](#nix-settings-for-the-tests) above.
+Needs flakes, enabled by the [Nix settings](#nix-settings) above.
 
 ```bash
 nix develop
@@ -60,7 +55,7 @@ nix develop
 
 It provides `just`, `lefthook`, `nixos-rebuild`, the `nixd` language server, `sops`, `age`,
 `ssh-to-age`, `mkpasswd`, `vulnix`, `yq` and the formatters, and installs the Git
-[pre-commit hook](testing.md#pre-commit-checks). With [direnv](https://direnv.net), run `direnv allow`
+[pre-commit hook](checks.md#pre-commit-checks). With [direnv](https://direnv.net), run `direnv allow`
 once instead and it loads automatically.
 
 ### Control-node SSH key
@@ -326,8 +321,7 @@ public key. A normal deploy can't deliver the new key, so:
    sudo <out>/bin/switch-to-configuration switch
    ```
 
-   Later deploys work, since the host now trusts the new key. The `nix-signing` test
-   covers a root import of an unsigned path; the copy and activation steps are untested.
+   Later deploys work, since the host now trusts the new key.
 
 ### Admin age key lost
 

@@ -78,3 +78,26 @@ warns about it.
 Extra flags after `just vm create <vm>` go to `scripts/hyper-v/create-nix-vm.ps1`.
 `-Force` shuts a running VM down cleanly and powers it off only after 5 minutes. `-Reinstall`
 reattaches the ISO. `-Destroy`, `-Compact`, `-Rebuild` and `-Reinstall` can't be combined.
+
+## The dev desktop
+
+`dev` is a temporary XFCE desktop with Firefox and a terminal, for trying services on
+`dcyclops` from another machine on its network:
+
+```bash
+just vm create dev
+```
+
+Open `[nix] dev` in Hyper-V Manager. It installs itself, reboots, and logs in as `root`,
+which has no password. It's at `172.16.1.254`, and uses Technitium on `172.16.1.3` for DNS, so
+name lookups fail unless `dcyclops` is running. It has no SSH and isn't managed by
+`just deploy`.
+
+Add a tool for the current shell with `nix shell nixpkgs#<package>`. Packages download
+through Technitium's DNS, and go when the VM does.
+
+To turn it off and delete it, with its folder under `E:\Hyper-V VMs` and its ISO:
+
+```bash
+just vm destroy dev
+```

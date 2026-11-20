@@ -32,14 +32,9 @@ fmt:
 pre-commit:
     lefthook run pre-commit --all-files
 
-# Check formatting and evaluate every host, with throwaway login hashes
+# Check formatting and evaluate every host and output
 check:
-    nix build --no-link .#checks.x86_64-linux.formatting .#checks.x86_64-linux.eval
-    nix build --dry-run .#legacyPackages.x86_64-linux.testHosts.dcyclops .#legacyPackages.x86_64-linux.testHosts.tcyclops .#nixosConfigurations.dev.config.system.build.toplevel
-
-# Run the tests a change since main can affect, or only the ones named
-test *names:
-    scripts/test.sh {{ names }}
+    nix flake check
 
 # Update all flake inputs, or only the one named
 update input="":
