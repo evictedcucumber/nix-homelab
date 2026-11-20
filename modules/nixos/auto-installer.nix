@@ -8,7 +8,44 @@
 }:
 let
   inherit (target.config.system.build) destroyFormatMount toplevel;
-  devices = lib.mapAttrsToList (_: disk: disk.device) target.config.disko.devices.disk;
+  # Device and exact size in bytes of every disk that disko wipes.
+  expectedDisks = lib.mapAttrsToList (
+    name: disk:
+    "${disk.device} ${
+      toString (
+        (target.config.hyperv.diskGiB.${name} or (throw "hyperv.diskGiB.${name} is not set"))
+        * 1024
+        * 1024
+        * 1024
+      )
+    }"
+  ) target.config.disko.devices.disk;
+  # The disks can appear after the unit starts, so wait for them.
+  checkDisks = pkgs.writeShellApplication {
+    name = "check-disks";
+    runtimeInputs = [
+      pkgs.util-linux
+    ];
+    text = ''
+      ok=1
+      while read -r device bytes; do
+        for _ in {1..60}; do
+          [ -b "$device" ] && break
+          sleep 1
+        done
+        if [ ! -b "$device" ]; then
+          echo "Refusing to wipe the disks: $device doesn't exist." >&2
+          ok=0
+        elif [ "$(blockdev --getsize64 "$device")" != "$bytes" ]; then
+          echo "Refusing to wipe the disks: $device is $(blockdev --getsize64 "$device") bytes, not the expected $bytes." >&2
+          ok=0
+        fi
+      done <<'EOF'
+      ${lib.concatStringsSep "\n" expectedDisks}
+      EOF
+      [ "$ok" = 1 ]
+    '';
+  };
   # The Name that scripts/hyper-v/create-nix-vm.ps1 gives the VM.
   vmName = "[nix] ${target.config.networking.fqdnOrHostName}";
 in
@@ -58,18 +95,12 @@ in
         exit 1
       fi
 
-      # The disks can appear after this unit starts. If one never does, disko fails.
-      for device in ${lib.escapeShellArgs devices}; do
-        for _ in {1..60}; do
-          [ -b "$device" ] && break
-          sleep 1
-        done
-      done
+      ${lib.getExe checkDisks}
 
       ${destroyFormatMount}/bin/disko-destroy-format-mount --yes-wipe-all-disks
       nixos-install --system ${toplevel} --no-root-password --no-channel-copy
       umount -R /mnt
-      ${pkgs.systemd}/bin/systemctl reboot
+      ${pkgs.systemd}/bin/systemctl poweroff
     '';
   };
 }

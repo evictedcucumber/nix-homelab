@@ -1,15 +1,17 @@
 # Shared by the Generation 2 Hyper-V VMs. Their disk layout and hardware are
 # fixed, so they need no generated hardware config.
+{ lib, ... }:
 {
+  imports = [ ./hyperv-disks.nix ];
+
+  hyperv.diskGiB.main = lib.mkDefault 512;
+
   virtualisation.hypervGuest.enable = true;
   nixpkgs.hostPlatform = "x86_64-linux";
 
-  # kvm-amd gives nested VMs /dev/kvm on this Ryzen host. uio_hv_generic is the
+  # The kernel autoloads kvm_amd or kvm_intel for the CPU. uio_hv_generic is the
   # driver behind the Guest Service Interface, which hv-fcopy uses.
-  boot.kernelModules = [
-    "kvm-amd"
-    "uio_hv_generic"
-  ];
+  boot.kernelModules = [ "uio_hv_generic" ];
 
   # nixpkgs prefixes this condition with /dev/vmbus/, so hv-fcopy never starts.
   systemd.services.hv-fcopy.unitConfig.ConditionPathExists = [

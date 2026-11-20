@@ -59,7 +59,7 @@ in
             mountpoint = "/";
           };
           nix = {
-            size = "14G";
+            size = "64G";
             mountpoint = "/nix";
             mountOptions = [ "noatime" ];
           };
@@ -88,19 +88,30 @@ in
             mountpoint = "/var/log";
             mountOptions = noExec;
           };
-          # Own volume, so containers can't fill /var. Container roots run setuid programs.
+          # Own volumes, so containers can't fill /var. Container roots run setuid programs.
           containers = {
             size = "64G";
             mountpoint = "/var/lib/nixos-containers";
           };
+          container_data = {
+            size = "32G";
+            mountpoint = "/var/lib/container-data";
+            mountOptions = noSpecial;
+          };
         };
+  };
+
+  hyperv.diskGiB = {
+    media1 = 8192;
+    media2 = 8192;
   };
 
   disko.devices.disk.media1 = mediaMember "/dev/sdb";
   disko.devices.disk.media2 = mediaMember "/dev/sdc";
 
-  # Images, videos, ISOs and other large files. The members start as blank VHDX, so they
-  # already match and --assume-clean skips the initial sync, which would fill both files.
+  # Images, videos, ISOs and other large files. --assume-clean skips the initial sync, which
+  # would fill both VHDX files. That is only right for blank members, so reinstall on fresh
+  # VHDX: on reused disks the mirror halves can differ until a `check` or `repair` run.
   # XFS allocates inodes on demand, so the VHDX only grow with the data written.
   disko.devices.mdadm.media = {
     type = "mdadm";
@@ -111,7 +122,11 @@ in
       type = "filesystem";
       format = "xfs";
       mountpoint = "/srv/media";
-      mountOptions = noExec;
+      # Boot without it, rather than to an emergency shell that the locked root can't open.
+      mountOptions = noExec ++ [
+        "nofail"
+        "x-systemd.device-timeout=30s"
+      ];
     };
   };
 
@@ -121,11 +136,36 @@ in
   ''}";
 
   # Members can write to it without sudo, and new files keep the group.
-  users.groups.media.members = [
-    "captain"
-    "riley"
-  ];
-  systemd.tmpfiles.rules = [ "d /srv/media 2775 root media -" ];
+  # The gid is pinned because files on the array outlive reinstalls.
+  users.groups.media = {
+    gid = 1500;
+    members = import ./login-users.nix;
+  };
+  systemd.services.media-permissions = {
+    description = "Let the media group write to /srv/media";
+    wantedBy = [ "multi-user.target" ];
+    unitConfig = {
+      RequiresMountsFor = "/srv/media";
+      ConditionPathIsMountPoint = "/srv/media";
+    };
+    serviceConfig.Type = "oneshot";
+    script = "chown root:media /srv/media && chmod 2775 /srv/media";
+  };
+
+  # The mount is nofail, so lock the empty mountpoint: if the array is missing, nothing,
+  # not even root, can write to the system disk in its place.
+  systemd.services.media-mountpoint-lock = {
+    description = "Make the /srv/media mountpoint immutable";
+    wantedBy = [ "local-fs.target" ];
+    before = [ "srv-media.mount" ];
+    after = [ "systemd-remount-fs.service" ];
+    unitConfig = {
+      DefaultDependencies = false;
+      ConditionPathIsMountPoint = "!/srv/media";
+    };
+    serviceConfig.Type = "oneshot";
+    script = "mkdir -p /srv/media && ${pkgs.e2fsprogs}/bin/chattr +i /srv/media";
+  };
 
   boot.specialFileSystems."/dev/shm".options = [ "noexec" ];
 }

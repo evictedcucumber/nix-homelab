@@ -7,6 +7,8 @@
     ../../modules/nixos/lan.nix
   ];
 
+  hyperv.diskGiB.main = 16;
+
   disko.devices.disk.main.content.partitions.root = {
     size = "100%";
     content = {
