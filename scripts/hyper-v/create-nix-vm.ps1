@@ -7,7 +7,7 @@
 .DESCRIPTION
     Manages Generation 2 Hyper-V VMs running NixOS, selected with -VM. They are
     separate from the Debian tcyclops and dcyclops VMs, which have different
-    Hyper-V names, switches and subnets. Build the ISO with `just iso <vm> <dir>`.
+    Hyper-V names, switches and subnets. Build the ISO with `just iso <vm> [dir]`.
 
     Each VM gets its own internal virtual switch and subnet; the host holds
     the .1 address of each subnet as the guest gateway:
@@ -38,23 +38,32 @@
     already exists. Most settings (vCPU count, nested virtualization, static
     memory, firmware, TPM) can only be changed while the VM is in the Off
     state. If the VM is running the script stops with a clear message; pass
-    -Force to have it stopped automatically.
+    -Force to have it shut down automatically.
 
-    The install ISO is only attached, and the boot order only changed, when
-    the VM is first created, or when -Reinstall or -Rebuild is given. This
-    prevents a re-run from silently re-triggering the unattended installer
-    (which would wipe the disk) on an already-provisioned VM.
+    The install ISO is only attached, and the boot order only changed, until
+    the system disk has been installed to (it is still under 1 GB on disk), or
+    when -Reinstall or -Rebuild is given. This prevents a re-run from silently
+    re-triggering the unattended installer (which would wipe every disk) on an
+    already-provisioned VM, yet lets a re-run finish a VM whose first setup
+    failed before the install.
 
-    The ISO boots into the installer with no keypress, so a fresh VM boots
-    disk first: the blank disk falls through to the DVD for the install, and
-    the installed disk boots itself afterwards instead of reinstalling.
+    If creating the VM fails, the script removes the VM and VHDX it created in
+    that run (never anything that existed before), so the command can be
+    retried.
 
-    -Rebuild (ephemeral VMs only) turns the VM off, removes it together with
+    The ISO boots into the installer with no keypress and wipes every disk, so
+    it must not stay attached. With -Start, the script waits for the installer
+    to power the VM off (up to 30 minutes), detaches the ISO, puts the hard disk
+    first in the boot order and starts the VM again. If the install does not
+    finish, the ISO stays attached and the script warns. Without -Start the ISO
+    stays attached until you detach it by hand after the install.
+
+    -Rebuild (dcyclops and dev only) turns the VM off, removes it together with
     its checkpoints and its VHD directory, then creates it again from scratch
     with the ISO attached and a fresh "pre-os-install" checkpoint. It is
-    refused for permanent VMs such as tcyclops; use -Reinstall there.
+    refused for tcyclops; use -Reinstall there.
 
-    -Destroy (ephemeral VMs only) does the same removal and stops there. It
+    -Destroy (dcyclops and dev only) does the same removal and stops there. It
     leaves the switch and NAT, which other VMs share.
 
     -Compact shuts the VM down, compacts each attached VHDX so it gives back
@@ -67,10 +76,12 @@
 
 .PARAMETER IsoPath
     Path to the autoinstall ISO to mount in the VM's DVD drive. Required unless
-    -Destroy is given.
+    -Destroy or -Compact is given.
 
 .PARAMETER Force
-    Stop the VM if it is running so offline-only settings can be applied.
+    Shut the VM down if it is running so offline-only settings can be applied.
+    The guest is shut down cleanly; the VM is only powered off if that takes
+    longer than 5 minutes.
 
 .PARAMETER Reinstall
     Re-attach the ISO and set the DVD as first boot device even on an existing
@@ -79,22 +90,24 @@
 .PARAMETER Rebuild
     Destroy and recreate the VM from scratch: stop it, remove the VM, delete
     its VHD directory (including checkpoint files), then run the normal create
-    path. Only allowed for ephemeral VMs (dcyclops). WARNING: all VM data is
+    path. Only allowed for dcyclops and dev. WARNING: all VM data is
     lost.
 
 .PARAMETER Destroy
     Turn the VM off, remove it, and delete its folder including every VHD and
-    checkpoint file. Only allowed for ephemeral VMs. WARNING: all VM data is
+    checkpoint file. Only allowed for dcyclops and dev. WARNING: all VM data is
     lost.
 
 .PARAMETER Compact
-    Shut the VM down, compact its attached disks, and start it again if it
-    was running. Run fstrim in the guest first, or there is little to reclaim.
+    Shut the VM down (never powering it off), compact its attached disks, and
+    start it again if this run stopped it. Cannot be combined with -Destroy,
+    -Rebuild or -Reinstall. Run fstrim in the guest first, or there is little to reclaim.
     A checkpoint's parent disks are left alone, since changing one breaks the
     chain.
 
 .PARAMETER Start
     Start the VM after it has been configured, if it is not already running.
+    After an install, also waits for it, detaches the ISO and restarts the VM.
 
 .EXAMPLE
     .\create-nix-vm.ps1 -VM tcyclops -IsoPath E:\isos\tcyclops-nix-auto.iso
@@ -143,6 +156,12 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+$actions = @('Destroy', 'Compact', 'Rebuild', 'Reinstall') | Where-Object { $PSBoundParameters[$_] }
+if (@($actions).Count -gt 1)
+{
+    throw "-$($actions -join ', -') cannot be combined. Use only one of -Destroy, -Compact, -Rebuild and -Reinstall."
+}
 
 # ---------------------------------------------------------------------
 # Desired Configuration
@@ -196,7 +215,12 @@ $StorageName = $Name -replace '[\[\]]', ''
 
 function Get-LabVM
 {
-    Get-VM | Where-Object { $_.Name -eq $Name }
+    $vms = @(Get-VM | Where-Object { $_.Name -eq $Name })
+    if ($vms.Count -gt 1)
+    {
+        throw "$($vms.Count) VMs are named '$Name'. Rename or remove the extra ones in Hyper-V Manager first."
+    }
+    $vms
 }
 
 # A checkpoint points the drive at an .avhdx, so drives are matched by the VHD at the
@@ -217,15 +241,13 @@ function Get-LabDiskDrive([string]$BaseVhdPath)
 
 $Ephemeral = $VMConfig.Ephemeral
 
-$Generation = 2
-
 $MemoryStartup = $VMConfig.MemoryStartup
 $CPUCount = $VMConfig.CPUCount
 
 $SwitchName = $VMConfig.SwitchName
 $HostIPAddress = $VMConfig.HostIPAddress
-$PrefixLength = 24
 $Subnet = $VMConfig.Subnet
+$PrefixLength = [int]($Subnet -split "/")[1]
 
 # Both switches share this lab's own NAT. Its 172.16.0.0/16 prefix contains
 # 172.16.0.0/24 (tcyclops) and 172.16.1.0/24 (dcyclops).
@@ -248,8 +270,6 @@ $DataVHDPaths = @(
         1..$VMConfig.DataVHDCount | ForEach-Object { Join-Path $VHDDirectory "$StorageName-data$_.vhdx" }
     }
 )
-
-$EnableTPM = $true
 
 # ---------------------------------------------------------------------
 # Removal  (ephemeral VMs only)
@@ -300,6 +320,35 @@ function Remove-LabVM
     }
 }
 
+function Stop-LabVMGracefully
+{
+    param([switch]$TurnOffOnTimeout)
+
+    # A graceful shutdown lets the guest flush its filesystems. Stop-VM can block
+    # indefinitely, so run it as a job and poll the state against a deadline.
+    Write-Host "Shutting down VM '$Name' (up to 5 minutes)..." -ForegroundColor Cyan
+    $stopJob = Stop-VM -VM (Get-LabVM) -Force -Confirm:$false -AsJob
+    $deadline = (Get-Date).AddMinutes(5)
+    while ((Get-LabVM).State -ne 'Off' -and (Get-Date) -lt $deadline)
+    {
+        Start-Sleep -Seconds 5
+    }
+
+    Stop-Job $stopJob -ErrorAction SilentlyContinue
+    Remove-Job $stopJob -Force -ErrorAction SilentlyContinue
+
+    if ((Get-LabVM).State -ne 'Off')
+    {
+        if (-not $TurnOffOnTimeout)
+        {
+            throw "VM '$Name' did not shut down within 5 minutes. It was left as is."
+        }
+
+        Write-Warning "VM '$Name' did not shut down within 5 minutes. Powering it off."
+        Stop-VM -VM (Get-LabVM) -TurnOff -Force -Confirm:$false
+    }
+}
+
 if (($Rebuild -or $Destroy) -and -not $Ephemeral)
 {
     throw "-Rebuild and -Destroy are refused for permanent VM '$VM'. Use -Reinstall to re-arm the installer instead."
@@ -324,17 +373,34 @@ if ($Compact)
         throw "VM '$Name' is $($existingVm.State); start or turn it off first."
     }
 
-    $wasRunning = $existingVm.State -eq 'Running'
-    if ($wasRunning)
+    $stoppedByThisRun = $false
+    if ($existingVm.State -eq 'Running')
     {
-        Write-Host "Shutting down VM '$Name'..." -ForegroundColor Cyan
-        Stop-VM -VM $existingVm -Force -Confirm:$false
+        Stop-LabVMGracefully
+        $stoppedByThisRun = $true
     }
 
     try
     {
+        if ((Get-LabVM).State -ne 'Off')
+        {
+            throw "VM '$Name' is not Off; refusing to compact."
+        }
+
         foreach ($path in Get-VMHardDiskDrive -VM (Get-LabVM) | ForEach-Object { $_.Path })
         {
+            $vhd = Get-VHD -Path $path
+            if ($vhd.Attached)
+            {
+                Write-Warning "Skipping '$path': it is still attached."
+                continue
+            }
+
+            if ($vhd.VhdType -eq 'Differencing')
+            {
+                Write-Warning "'$path' is a differencing disk; compacting only shrinks the checkpoint diff, not the base disk."
+            }
+
             $before = (Get-Item -LiteralPath $path).Length
             Write-Host "Compacting '$path'..." -ForegroundColor Cyan
             Optimize-VHD -Path $path -Mode Full
@@ -344,7 +410,7 @@ if ($Compact)
     }
     finally
     {
-        if ($wasRunning)
+        if ($stoppedByThisRun)
         {
             Write-Host "Starting VM '$Name'..." -ForegroundColor Cyan
             Start-VM -VM (Get-LabVM)
@@ -362,6 +428,24 @@ if (-not $IsoPath)
     throw "-IsoPath is required unless -Destroy or -Compact is given."
 }
 
+# VMMS attaches ISOs as the computer account, which cannot read network shares.
+function Test-NetworkPath([string]$Path)
+{
+    # \\server\share, //server/share and \\?\UNC\...; \\?\C:\ is a local path.
+    if ($Path -match '^[\\/]{2}' -and $Path -notmatch '^[\\/]{2}[?.][\\/][A-Za-z]:')
+    {
+        return $true
+    }
+
+    $root = [System.IO.Path]::GetPathRoot($Path)
+    return $root -match '^[A-Za-z]:' -and [System.IO.DriveInfo]::new($root).DriveType -eq 'Network'
+}
+
+if (Test-NetworkPath $IsoPath)
+{
+    throw "-IsoPath must be on a local disk, not a network share ($IsoPath)."
+}
+
 # Resolve the ISO to an absolute path up front: Hyper-V cmdlets and the VMMS
 # service do not share this process's working directory, and $dvd.Path
 # comparisons later assume an absolute path.
@@ -372,6 +456,11 @@ try
 catch
 {
     throw "ISO not found: $IsoPath"
+}
+
+if (Test-NetworkPath $IsoPath)
+{
+    throw "-IsoPath must be on a local disk, not a network share ($IsoPath)."
 }
 
 function Test-CidrOverlap
@@ -491,12 +580,20 @@ function Initialize-NetworkSwitch
 
     if (-not $adapter)
     {
-        Write-Warning "Adapter '$adapterAlias' did not appear after 20s; skipping host gateway IP configuration."
+        if (-not $WhatIfPreference)
+        {
+            throw "Adapter '$adapterAlias' did not appear after 20s, so the gateway IP $HostIPAddress/$PrefixLength cannot be assigned and VM guests would have no gateway."
+        }
     }
     else
     {
         $ip = Get-NetIPAddress -InterfaceAlias $adapterAlias -AddressFamily IPv4 -ErrorAction SilentlyContinue |
             Where-Object { $_.IPAddress -eq $HostIPAddress }
+
+        if ($ip -and $ip.PrefixLength -ne $PrefixLength)
+        {
+            throw "'$adapterAlias' already has $HostIPAddress/$($ip.PrefixLength), not /$PrefixLength. Remove that address and run this again; VM guests would have no working gateway."
+        }
 
         if (-not $ip)
         {
@@ -508,15 +605,17 @@ function Initialize-NetworkSwitch
                     Where-Object { $_.IPAddress -notlike "169.254.*" } |
                     Remove-NetIPAddress -Confirm:$false -ErrorAction SilentlyContinue
 
-                $newIp = New-NetIPAddress `
-                    -InterfaceAlias $adapterAlias `
-                    -IPAddress $HostIPAddress `
-                    -PrefixLength $PrefixLength `
-                    -ErrorAction SilentlyContinue
-
-                if (-not $newIp)
+                try
                 {
-                    Write-Warning "Failed to assign $HostIPAddress/$PrefixLength to '$adapterAlias'. VM guests will have no gateway."
+                    New-NetIPAddress `
+                        -InterfaceAlias $adapterAlias `
+                        -IPAddress $HostIPAddress `
+                        -PrefixLength $PrefixLength `
+                        -ErrorAction Stop | Out-Null
+                }
+                catch
+                {
+                    throw "Failed to assign $HostIPAddress/$PrefixLength to '$adapterAlias': $($_.Exception.Message) VM guests would have no gateway."
                 }
             }
         }
@@ -564,7 +663,7 @@ if ($Rebuild)
 # Directory Setup
 # ---------------------------------------------------------------------
 
-if (-not (Test-Path $VMPath))
+if (-not (Test-Path -LiteralPath $VMPath))
 {
     if ($PSCmdlet.ShouldProcess($VMPath, "Create VM directory"))
     {
@@ -572,7 +671,7 @@ if (-not (Test-Path $VMPath))
     }
 }
 
-if (-not (Test-Path $VHDDirectory))
+if (-not (Test-Path -LiteralPath $VHDDirectory))
 {
     if ($PSCmdlet.ShouldProcess($VHDDirectory, "Create VHD directory"))
     {
@@ -591,44 +690,69 @@ if (-not $currentVm)
 {
     foreach ($path in @($VHDPath) + $DataVHDPaths)
     {
-        if (Test-Path $path)
+        if (Test-Path -LiteralPath $path)
         {
             throw "VHD already exists but VM does not: $path"
         }
     }
 
-    if ($PSCmdlet.ShouldProcess($Name, "Create ${VHDSizeGB}GB Dynamic VHD and Generation $Generation VM"))
+    if ($PSCmdlet.ShouldProcess($Name, "Create ${VHDSizeGB}GB Dynamic VHD and Generation 2 VM"))
     {
-        Write-Host "Creating $VHDSizeGB GB Dynamic VHD..." -ForegroundColor Cyan
-        New-VHD -Path $VHDPath -SizeBytes $VHDSize -Dynamic | Out-Null
+        # Roll back only what this run created, so a retry starts clean.
+        $createdVhdPaths = @()
+        $createdVm = $false
 
-        Write-Host "Creating Generation $Generation VM '$Name'..." -ForegroundColor Cyan
+        try
+        {
+            Write-Host "Creating $VHDSizeGB GB Dynamic VHD..." -ForegroundColor Cyan
+            New-VHD -Path $VHDPath -SizeBytes $VHDSize -Dynamic | Out-Null
+            $createdVhdPaths += $VHDPath
 
-        # New-VM adds a folder named after the VM under -Path for its configuration.
-        $currentVm = New-VM `
-            -Name $Name `
-            -Generation $Generation `
-            -Path $VMRoot `
-            -MemoryStartupBytes $MemoryStartup `
-            -VHDPath $VHDPath `
-            -SwitchName $SwitchName
+            Write-Host "Creating Generation 2 VM '$Name'..." -ForegroundColor Cyan
 
-        Set-VM `
-            -VM (Get-LabVM) `
-            -SnapshotFileLocation $VMRoot `
-            -SmartPagingFilePath $VMRoot
+            # New-VM adds a folder named after the VM under -Path for its configuration.
+            New-VM `
+                -Name $Name `
+                -Generation 2 `
+                -Path $VMRoot `
+                -MemoryStartupBytes $MemoryStartup `
+                -VHDPath $VHDPath `
+                -SwitchName $SwitchName | Out-Null
+            $createdVm = $true
 
-        $vmIsNew = $true
+            Set-VM `
+                -VM (Get-LabVM) `
+                -SnapshotFileLocation $VMRoot `
+                -SmartPagingFilePath $VMRoot
+
+            $vmIsNew = $true
+        }
+        catch
+        {
+            Write-Warning "Creating '$Name' failed. Removing what this run created."
+
+            if ($createdVm)
+            {
+                Remove-VM -VM (Get-LabVM) -Force -Confirm:$false -ErrorAction SilentlyContinue
+            }
+
+            foreach ($createdPath in $createdVhdPaths)
+            {
+                Remove-Item -LiteralPath $createdPath -Force -ErrorAction SilentlyContinue
+            }
+
+            throw
+        }
     }
 }
 else
 {
-    if ($currentVm.Generation -ne $Generation)
+    if ($currentVm.Generation -ne 2)
     {
-        throw "VM '$Name' already exists but is Generation $($currentVm.Generation). This script requires a Generation $Generation VM."
+        throw "VM '$Name' already exists but is Generation $($currentVm.Generation). This script requires a Generation 2 VM."
     }
 
-    Write-Host "VM '$Name' already exists (Generation $Generation). Ensuring configuration..." -ForegroundColor Yellow
+    Write-Host "VM '$Name' already exists (Generation 2). Ensuring configuration..." -ForegroundColor Yellow
 }
 
 # Verify VM exists before proceeding with configuration (e.g. if skipped in WhatIf mode)
@@ -670,14 +794,13 @@ if ($targetVm.State -ne 'Off')
     {
         if ($PSCmdlet.ShouldProcess($Name, "Stop VM (currently $($targetVm.State)) to apply offline-only configuration"))
         {
-            Write-Host "Stopping VM '$Name'..." -ForegroundColor Cyan
-            Stop-VM -VM (Get-LabVM) -TurnOff -Force -Confirm:$false
+            Stop-LabVMGracefully -TurnOffOnTimeout
             $targetVm = Get-LabVM
         }
     }
     else
     {
-        throw "VM '$Name' is $($targetVm.State). Stop it first, or re-run with -Force to stop it automatically."
+        throw "VM '$Name' is $($targetVm.State). Stop it first, or re-run with -Force to shut it down automatically."
     }
 }
 
@@ -712,7 +835,7 @@ foreach ($dataVhdPath in $DataVHDPaths)
 
         if ($PSCmdlet.ShouldProcess($Name, "Create and attach ${DataVHDSizeGB}GB Dynamic data VHD '$dataVhdPath'"))
         {
-            if (-not (Test-Path $dataVhdPath))
+            if (-not (Test-Path -LiteralPath $dataVhdPath))
             {
                 Write-Host "Creating $DataVHDSizeGB GB Dynamic data VHD..." -ForegroundColor Cyan
                 New-VHD -Path $dataVhdPath -SizeBytes $DataVHDSize -Dynamic | Out-Null
@@ -789,10 +912,15 @@ if ($disabledServices)
 }
 
 # ---------------------------------------------------------------------
-# DVD / ISO & Boot Order  (first-create, -Rebuild or -Reinstall only)
+# DVD / ISO & Boot Order  (blank system disk, -Rebuild or -Reinstall)
 # ---------------------------------------------------------------------
 
-$applyIso = $vmIsNew -or $Reinstall -or $Rebuild
+# Not decided by the checkpoint: it can be deleted, and attaching the ISO to an installed
+# VM would wipe it. A fresh VHDX or .avhdx is a few MB; an installed system is GBs.
+$checkpointName = "pre-os-install"
+$systemDrive = Get-LabDiskDrive $VHDPath
+$systemDiskBlank = $systemDrive -and (Get-VHD -Path $systemDrive.Path).FileSize -lt 1GB
+$applyIso = $Reinstall -or $Rebuild -or $systemDiskBlank
 
 if ($applyIso)
 {
@@ -818,13 +946,11 @@ if ($applyIso)
     $dvdDrive = Get-VMDvdDrive -VM (Get-LabVM) -ErrorAction SilentlyContinue | Select-Object -First 1
     $diskDrive = Get-LabDiskDrive $VHDPath
 
-    # The ISO boots straight into the unattended installer, and Hyper-V
-    # ignores the installer's eject, so a DVD-first VM would reinstall on
-    # every boot. A blank disk (new VM or -Rebuild) is therefore put first:
-    # it fails to boot and falls through to the DVD once, then boots itself
-    # after install. -Reinstall must boot the DVD over an existing OS, so it
-    # goes first there; the installed systemd-boot then registers its own UEFI
-    # entry ahead of it, so the installed system boots next time.
+    # The ISO boots straight into the unattended installer, which wipes every
+    # disk. A blank disk (new VM or -Rebuild) is put first: it fails to boot
+    # and falls through to the DVD. -Reinstall must boot the DVD over an
+    # existing OS, so it goes first there. Either way the ISO is detached and
+    # the disk put first once the install has powered the VM off (see Start VM).
     if ($Reinstall -and -not ($vmIsNew -or $Rebuild))
     {
         if ($dvdDrive -and $PSCmdlet.ShouldProcess($Name, "Set first boot device to DVD drive"))
@@ -864,18 +990,15 @@ if ($PSCmdlet.ShouldProcess($Name, "Disable Secure Boot"))
 # Virtual TPM
 # ---------------------------------------------------------------------
 
-if ($EnableTPM)
-{
-    $vmSecurity = Get-VMSecurity -VM (Get-LabVM) -ErrorAction SilentlyContinue
+$vmSecurity = Get-VMSecurity -VM (Get-LabVM) -ErrorAction SilentlyContinue
 
-    if (-not $vmSecurity -or -not $vmSecurity.TpmEnabled)
+if (-not $vmSecurity -or -not $vmSecurity.TpmEnabled)
+{
+    if ($PSCmdlet.ShouldProcess($Name, "Enable Virtual TPM"))
     {
-        if ($PSCmdlet.ShouldProcess($Name, "Enable Virtual TPM"))
-        {
-            Write-Host "Enabling Virtual TPM for '$Name'..." -ForegroundColor Cyan
-            Set-VMKeyProtector -VM (Get-LabVM) -NewLocalKeyProtector
-            Enable-VMTPM -VM (Get-LabVM)
-        }
+        Write-Host "Enabling Virtual TPM for '$Name'..." -ForegroundColor Cyan
+        Set-VMKeyProtector -VM (Get-LabVM) -NewLocalKeyProtector
+        Enable-VMTPM -VM (Get-LabVM)
     }
 }
 
@@ -896,12 +1019,11 @@ if ($adapter -and $adapter.SwitchName -ne $SwitchName)
 }
 
 # ---------------------------------------------------------------------
-# Pre-OS Install Checkpoint  (first-create or -Reinstall only)
+# Pre-OS Install Checkpoint  (same cases as the ISO)
 # ---------------------------------------------------------------------
 
 if ($applyIso)
 {
-    $checkpointName = "pre-os-install"
     $snapshot = Get-VMSnapshot -VM (Get-LabVM) -Name $checkpointName -ErrorAction SilentlyContinue
 
     if (-not $snapshot)
@@ -925,7 +1047,6 @@ if ($applyIso)
 if (-not $WhatIfPreference)
 {
     $problems = @(
-        if ((Get-LabVM).Generation -ne $Generation) { "not Generation $Generation" }
         if (-not (Get-VMProcessor -VM (Get-LabVM)).ExposeVirtualizationExtensions) { "nested virtualization is off" }
         Get-VMIntegrationService -VM (Get-LabVM) | Where-Object { -not $_.Enabled } | ForEach-Object { "integration service '$($_.Name)' is off" }
     )
@@ -1001,5 +1122,44 @@ if ($Start)
     {
         Write-Host "Starting VM '$Name'..." -ForegroundColor Cyan
         Start-VM -VM (Get-LabVM)
+
+        if ($applyIso)
+        {
+            # The installer powers the VM off when done. Detach the ISO so a
+            # later disk boot failure can't fall through to it and wipe the disks.
+            $deadline = (Get-Date).AddMinutes(30)
+            Write-Host "Waiting for the install to finish and power off the VM (up to 30 minutes)..." -ForegroundColor Cyan
+            while ((Get-LabVM).State -ne 'Off' -and (Get-Date) -lt $deadline)
+            {
+                Start-Sleep -Seconds 10
+                Write-Host "  $(Get-Date -Format T) VM state: $((Get-LabVM).State)"
+            }
+
+            if ((Get-LabVM).State -ne 'Off')
+            {
+                Write-Warning "The install did not finish within 30 minutes. The ISO is STILL ATTACHED to '$Name' and would reinstall and wipe every disk on a boot fallthrough. Detach it with: Set-VMDvdDrive -VMName '$Name' -Path `$null (or in Hyper-V Manager: Settings > DVD Drive > None)."
+            }
+            else
+            {
+                Get-VMDvdDrive -VM (Get-LabVM) | ForEach-Object {
+                    if ($PSCmdlet.ShouldProcess($Name, "Detach the ISO"))
+                    {
+                        Set-VMDvdDrive -VMDvdDrive $_ -Path $null
+                    }
+                }
+                $bootDisk = Get-LabDiskDrive $VHDPath
+                if ($bootDisk -and $PSCmdlet.ShouldProcess($Name, "Set first boot device to the hard disk"))
+                {
+                    Set-VMFirmware -VM (Get-LabVM) -FirstBootDevice $bootDisk
+                }
+                Write-Host "Install finished. ISO detached. Starting VM '$Name' from disk..." -ForegroundColor Green
+                Start-VM -VM (Get-LabVM)
+            }
+        }
     }
+}
+
+if ($applyIso -and -not $Start)
+{
+    Write-Warning "The ISO stays attached to '$Name' (it wipes every disk on boot). After the install, detach it with: Set-VMDvdDrive -VMName '$Name' -Path `$null"
 }

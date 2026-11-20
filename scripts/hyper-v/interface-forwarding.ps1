@@ -11,9 +11,12 @@
     resets its forwarding flag, so re-run this after `wsl --shutdown`. The
     forwarding flag on the Hyper-V switch interface persists across reboots.
 
-    The WSL adapter is discovered by pattern rather than hardcoded, so this
-    works whether it is named "vEthernet (WSL)" or
-    "vEthernet (WSL (Hyper-V firewall))".
+    The WSL adapter is matched by exact name, so this works whether it is named
+    "vEthernet (WSL)" or "vEthernet (WSL (Hyper-V firewall))".
+
+    Enabling also adds a Hyper-V firewall rule that blocks inbound connections
+    from the lab subnets to WSL, so VMs cannot open connections to services in
+    WSL. Disabling removes it. Neither touches the rule with -SkipWsl.
 
 .PARAMETER Action
     Enable or Disable.
@@ -21,10 +24,10 @@
 .PARAMETER SwitchName
     Hyper-V virtual switch names whose host vEthernet interface should have
     forwarding changed. Defaults to 'NixHomelab' (tcyclops) and
-    'NixHomelabDev' (dcyclops).
+    'NixHomelabDev' (dcyclops and dev).
 
 .PARAMETER SkipWsl
-    Do not touch the WSL vEthernet interface.
+    Do not touch the WSL vEthernet interface or its Hyper-V firewall rule.
 
 .NOTES
     Run in an elevated PowerShell session (Administrator).
@@ -43,6 +46,14 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $State = if ($Action -eq 'Enable') { 'Enabled' } else { 'Disabled' }
+
+$WslAdapterNames = @('vEthernet (WSL)', 'vEthernet (WSL (Hyper-V firewall))')
+$WslVmCreatorId = '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}'
+$FirewallRuleName = 'NixHomelab-Block-Lab-To-WSL'
+$LabSubnets = @{
+    'NixHomelab'    = '172.16.0.0/24'
+    'NixHomelabDev' = '172.16.1.0/24'
+}
 
 function Set-Forwarding
 {
@@ -73,12 +84,42 @@ function Set-Forwarding
     }
 }
 
+# Needs a live check: Microsoft doesn't say whether this firewall is stateful or filters routed traffic.
+function Set-WslFirewallRule
+{
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param()
+
+    $subnets = @($SwitchName | Where-Object { $LabSubnets.ContainsKey($_) } | ForEach-Object { $LabSubnets[$_] })
+    if ($Action -eq 'Enable' -and $subnets.Count -eq 0)
+    {
+        Write-Warning "No known subnet for the given switches; not changing the Hyper-V firewall rule."
+        return
+    }
+
+    # Recreated on every Enable, so it always covers the switches given this time.
+    $exists = [bool](Get-NetFirewallHyperVRule -Name $FirewallRuleName -ErrorAction SilentlyContinue)
+    if ($exists -and $PSCmdlet.ShouldProcess($FirewallRuleName, 'Remove Hyper-V firewall rule'))
+    {
+        Remove-NetFirewallHyperVRule -Name $FirewallRuleName
+        Write-Host "Removed Hyper-V firewall rule '$FirewallRuleName'." -ForegroundColor Cyan
+    }
+
+    if ($Action -eq 'Enable' -and $PSCmdlet.ShouldProcess($FirewallRuleName, "Block inbound to WSL from $($subnets -join ', ')"))
+    {
+        New-NetFirewallHyperVRule -Name $FirewallRuleName -DisplayName 'Block lab VMs to WSL' `
+            -Direction Inbound -Action Block -VMCreatorId $WslVmCreatorId -RemoteAddresses $subnets | Out-Null
+        Write-Host "Added Hyper-V firewall rule '$FirewallRuleName' for $($subnets -join ', ')." -ForegroundColor Cyan
+        Write-Host "Check it: a VM -> WSL connection should fail and WSL -> VM SSH should still work." -ForegroundColor Yellow
+    }
+}
+
 $adapters = [System.Collections.Generic.List[object]]::new()
 
 foreach ($name in $SwitchName)
 {
     $alias = "vEthernet ($name)"
-    $found = Get-NetAdapter -Name $alias -ErrorAction SilentlyContinue
+    $found = Get-NetAdapter | Where-Object { $_.Name -eq $alias }
     if ($found)
     {
         $adapters.Add($found)
@@ -92,7 +133,7 @@ foreach ($name in $SwitchName)
 if (-not $SkipWsl)
 {
     $wsl = Get-NetAdapter |
-        Where-Object { $_.Name -like 'vEthernet (WSL*' -or $_.InterfaceDescription -like '*WSL*' }
+        Where-Object { $WslAdapterNames -contains $_.Name }
 
     if ($wsl)
     {
@@ -112,3 +153,8 @@ if ($adapters.Count -eq 0)
 $adapters |
     Sort-Object -Property ifIndex -Unique |
     ForEach-Object { Set-Forwarding -Adapter $_ }
+
+if (-not $SkipWsl)
+{
+    Set-WslFirewallRule
+}

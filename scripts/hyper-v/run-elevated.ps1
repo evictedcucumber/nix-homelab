@@ -63,7 +63,7 @@ catch
 "@
 
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($runner))
-    $process = Start-Process powershell.exe -Verb RunAs -PassThru -ArgumentList (
+    $process = Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Verb RunAs -PassThru -ArgumentList (
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded
     )
 
