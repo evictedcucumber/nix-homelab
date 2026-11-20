@@ -99,7 +99,7 @@ vulnix host:
     fi
     exit "$rc"
 
-# Create secrets/<host>.yaml with new random passwords, encrypted for the admin key; never overwrites
+# Ask twice for each service password, then create secrets/<host>.yaml encrypted for the admin key; never overwrites
 secrets-init host:
     scripts/secrets.sh init {{ host }}
 

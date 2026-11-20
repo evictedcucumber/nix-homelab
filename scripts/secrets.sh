@@ -64,22 +64,27 @@ pinned_recipient() {
     [[ $key =~ ^age1[a-z0-9]{58}$ ]] || die "unexpected age recipient for $addr"
 }
 
-random() {
-    head -c 32 /dev/urandom | base64 -w0 | tr -d '=' | tr '+/' '-_'
-}
-
 case "$action" in
     init)
         [ $# -eq 2 ] || usage
         need sops
         [ ! -e "$file" ] || die "$file exists: edit it with 'sops $file'"
         grep -q "path_regex: ^secrets/$host\\\\.yaml\\$" .sops.yaml || die "no rule for $file in .sops.yaml"
+        # The plaintext only exists in variables, and as a pipe into sops.
+        yaml=
+        for name in "${names[@]}"; do
+            IFS= read -r -s -p "$name for $host: " first || die "no answer: nothing was created"
+            echo >&2
+            IFS= read -r -s -p "Repeat it: " second || die "no answer: nothing was created"
+            echo >&2
+            [ -n "$first" ] || die "$name is empty: nothing was created"
+            [ "$first" = "$second" ] || die "the two $name entries differ: nothing was created"
+            # A single-quoted YAML string, where a ' is written as ''.
+            yaml+="$name: '${first//"'"/"''"}'"$'\n'
+        done
         tmp=$(mktemp "secrets/.$host.XXXXXX")
         trap 'rm -f "$tmp"' EXIT
-        # The plaintext only exists in variables, and as a pipe into sops.
-        for name in "${names[@]}"; do
-            printf '%s: "%s"\n' "$name" "$(random)"
-        done | sops encrypt --filename-override "$file" --input-type yaml --output-type yaml /dev/stdin > "$tmp"
+        printf %s "$yaml" | sops encrypt --filename-override "$file" --input-type yaml --output-type yaml /dev/stdin > "$tmp"
         mv -n "$tmp" "$file"
         [ ! -e "$tmp" ] || die "$file appeared meanwhile, so it was left alone"
         echo "Created $file for the admin key only. Once $host is installed, run 'just secrets-rekey $host'."

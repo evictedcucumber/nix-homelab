@@ -20,8 +20,8 @@ a password, then deploy. The hashes are public, because this repo is, so anyone 
 guess the password offline, and a long random password is the defence. They stay out of
 sops so that a fresh install can log in before it has its host key rekeyed.
 
-**Service passwords.** `just secrets-init <host>` creates `secrets/<host>.yaml` with random
-values, encrypted for the admin key only, and never replaces a file. Edit or read it with
+**Service passwords.** `just secrets-init <host>` asks twice for each password, then creates
+`secrets/<host>.yaml` encrypted for the admin key only, and never replaces a file. Edit or read it with
 `sops`. Technitium's password is set on its first start only, so changing it needs the
 [rotation order](manual-setup.md#service-passwords). No decrypted file belongs in the repo,
 and `.gitignore` blocks the usual names (`*.dec`, `*.decrypted`, `keys.txt`).
