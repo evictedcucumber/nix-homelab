@@ -7,10 +7,15 @@ result-*
 
 # Ignore NixOS interactive test driver history
 **/.nixos-test-history
+
+# Ignore agent worktrees
 /.claude/worktrees
 
 # Ignore auto-install ISOs written by `just iso`
 *.iso
+
+# Ignore temporary files
+*.tmp
 
 # Never commit anything decrypted: a secrets file stays sops-encrypted, and only `*.yaml` is kept
 /secrets/*
@@ -20,5 +25,7 @@ result-*
 *.decrypted
 *.decrypted.*
 
-# Ignore age private keys, such as the admin one if it is copied into the repo
+# Ignore private keys copied into the repo: the admin age key, the control node's SSH key, or
+# the deploy signing key
 keys.txt
+*.key
