@@ -35,8 +35,11 @@ in
       tables.ssh-limit = {
         family = "inet";
         content = ''
+          # Capped, so spoofed sources can't grow it without limit. Once full, new sources
+          # aren't limited until entries time out; sshd's PerSourcePenalties still apply.
           set new_connections {
             type ipv4_addr
+            size 65536
             flags dynamic, timeout
             timeout 5m
           }
