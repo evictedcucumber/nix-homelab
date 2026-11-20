@@ -27,16 +27,17 @@ fi
 nix build --no-link .#checks.x86_64-linux.eval
 
 # Building the hosts also runs the assertions the tests turn off. dev is left out as its
-# closure is large and nothing depends on it.
+# closure is large and nothing depends on it. The ISOs are only evaluated, as they are large.
 nix build --no-link --keep-going .#legacyPackages.x86_64-linux.testHosts.{dcyclops,tcyclops}
+nix build --no-link --dry-run .#legacyPackages.x86_64-linux.testIsos.{tcyclops,dcyclops,dev}-iso
 names=$(nix eval --raw "$tests" --apply \
-    't: builtins.concatStringsSep " " (builtins.attrNames (removeAttrs t [ "boot" ]))')
-read -ra nspawn <<<"$names"
+    't: builtins.concatStringsSep " " (builtins.filter (n: builtins.match "boot-.*" n == null) (builtins.attrNames t))')
+read -ra nspawn <<< "$names"
 nix build --no-link --keep-going "${nspawn[@]/#/$tests.}"
 
 # What only a reboot can show. The rest of a host's config is activated without one.
 boot_inputs() {
-    nix eval --json "$1#nixosConfigurations.dcyclops.config" --apply 'c: {
+    nix eval --json "$1#nixosConfigurations.$2.config" --apply 'c: {
         kernel = c.system.build.kernel.drvPath;
         initrd = c.system.build.initialRamdisk.drvPath;
         stage2 = c.system.build.bootStage2.drvPath;
@@ -49,13 +50,22 @@ boot_inputs() {
     }'
 }
 
-root=$(git rev-parse --show-toplevel)
-if ! before=$(boot_inputs "git+file://$root?rev=$base"); then
-    echo "Could not evaluate dcyclops at $base, so testing boot" >&2
-elif [ "$before" = "$(boot_inputs .)" ] && git diff --quiet "$base" -- tests/boot.nix; then
-    echo "Skipped boot: nothing that affects it changed"
-    exit 0
-fi
+boot_unchanged() {
+    local host=$1
+    local before
+    if ! before=$(boot_inputs "git+file://$root?rev=$base" "$host"); then
+        echo "Could not evaluate $host at $base, so testing boot" >&2
+        return 1
+    fi
+    [ "$before" = "$(boot_inputs . "$host")" ]
+}
 
-echo "Testing boot, which is slow without KVM"
-nix build --no-link "$tests.boot"
+root=$(git rev-parse --show-toplevel)
+for host in dcyclops tcyclops; do
+    if boot_unchanged "$host" && git diff --quiet "$base" -- tests/boot.nix; then
+        echo "Skipped boot-$host: nothing that affects it changed"
+    else
+        echo "Testing boot-$host, which is slow without KVM"
+        nix build --no-link "$tests.boot-$host"
+    fi
+done

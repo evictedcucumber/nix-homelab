@@ -9,6 +9,15 @@ let
     sops-nix.nixosModules.sops
     ./secrets
   ];
+  boot = host: {
+    imports = [ ./boot.nix ];
+    name = "boot-${host}";
+    nodes.machine.imports = hostModules host;
+    defaults.imports = [
+      ./secrets
+      ./secrets/users.nix
+    ];
+  };
 in
 builtins.mapAttrs
   (
@@ -24,17 +33,19 @@ builtins.mapAttrs
       imports = [ ./nspawn/container-isolation.nix ];
       defaults = secrets;
     };
+    lan = {
+      imports = [ ./nspawn/lan.nix ];
+      defaults = secrets;
+    };
     technitium = {
       imports = [ ./nspawn/technitium.nix ];
       defaults = secrets;
     };
-    nix-signing = ./nix-signing.nix;
-    boot = {
-      imports = [ ./boot.nix ];
-      nodes.machine.imports = hostModules "dcyclops";
-      defaults.imports = [
-        ./secrets
-        ./secrets/users.nix
-      ];
+    ssh-limit = ./ssh-limit.nix;
+    nix-signing = {
+      imports = [ ./nix-signing.nix ];
+      defaults.imports = [ ./secrets/users.nix ];
     };
+    boot-dcyclops = boot "dcyclops";
+    boot-tcyclops = boot "tcyclops";
   }

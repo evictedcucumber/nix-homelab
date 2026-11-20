@@ -69,6 +69,20 @@ in
             out = machine.succeed(f"dig {mode} +time=3 +tries=1 @${address} example.com")
             assert "status:" in out, out
 
+    with subtest("the server answers for a record added through the API"):
+        token = login(password)["token"]
+        def call(path, **params):
+            query = "&".join(f"{k}={v}" for k, v in {"token": token, **params}.items())
+            reply = json.loads(machine.succeed(f"curl -sk --max-time 10 '{api}/{path}?{query}'"))
+            assert reply["status"] == "ok", reply
+        call("zones/create", zone="test.internal", type="Primary")
+        call("zones/records/add", domain="host.test.internal", zone="test.internal", type="A", ipAddress="192.0.2.10", ttl="60")
+        for mode in ["", "+tcp"]:
+            out = machine.succeed(f"dig {mode} +time=3 +tries=1 @${address} host.test.internal A")
+            assert "status: NOERROR" in out, out
+            assert machine.succeed(f"dig {mode} +short +time=3 +tries=1 @${address} host.test.internal A").strip() == "192.0.2.10"
+        assert "status: NXDOMAIN" in machine.succeed("dig +time=3 +tries=1 @${address} missing.test.internal A")
+
     with subtest("only Cloudflare over TLS is allowed out, by the host and the container"):
         pattern = r"ip daddr \{ 1\.0\.0\.1, 1\.1\.1\.1 \} tcp dport 853 accept"
         machine.succeed(f"nft list ruleset | grep -E {shlex.quote('iifname \"ve-technitium\" ' + pattern)}")
@@ -83,8 +97,9 @@ in
     # The sandbox can't give the container a user namespace, so the owneridmap bind isn't made here
     # and the server's data stays under the container's root, which only the in-container UID shows.
     with subtest("the host and container users own their directories"):
-        owner = machine.succeed("stat -c %u:%g /var/lib/technitium").strip()
-        assert owner == "3000:3000", owner
+        owner = machine.succeed("stat -c %u:%g:%a /var/lib/container-data/technitium").strip()
+        assert owner == "3000:3000:700", owner
+        assert machine.succeed("stat -c %u:%g:%a /var/lib/container-data").strip() == "0:0:700"
         root = "/var/lib/nixos-containers/technitium"
         state = machine.succeed(f"stat -c %u:%g:%a {root}/var/lib/technitium-dns-server").strip()
         assert state == "1000:1000:700", state

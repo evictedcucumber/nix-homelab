@@ -79,12 +79,12 @@
       };
 
       mkInstallerIso =
-        name:
+        hosts: name:
         let
           installer = nixpkgs.lib.nixosSystem {
             modules = [
               "${nixpkgs}/nixos/modules/installer/cd-dvd/installation-cd-minimal.nix"
-              (import ./modules/nixos/auto-installer.nix { target = self.nixosConfigurations.${name}; })
+              (import ./modules/nixos/auto-installer.nix { target = hosts.${name}; })
             ];
           };
         in
@@ -111,7 +111,9 @@
         dev = vmDev;
       };
 
-      packages.x86_64-linux = builtins.listToAttrs (map mkInstallerIso (vmHosts ++ [ "dev" ]));
+      packages.x86_64-linux = builtins.listToAttrs (
+        map (mkInstallerIso self.nixosConfigurations) (vmHosts ++ [ "dev" ])
+      );
 
       # Not checks, because `nix flake check` would then need uid-range. `just test` runs these.
       legacyPackages.x86_64-linux = {
@@ -120,6 +122,10 @@
           pkgs = nixpkgs.legacyPackages.x86_64-linux;
         };
         testHosts = builtins.mapAttrs (_: host: host.config.system.build.toplevel) testHosts;
+        # The installers of the test hosts, which build without the real login hashes.
+        testIsos = builtins.listToAttrs (
+          map (mkInstallerIso (testHosts // { dev = vmDev; })) (vmHosts ++ [ "dev" ])
+        );
       };
 
       formatter = forAllSystems ({ treefmt, ... }: treefmt.config.build.wrapper);

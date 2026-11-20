@@ -19,7 +19,7 @@ let
     config = { };
   };
 
-  # Fails when no failing assertion contains `expect`, or when `expect` is null and any does.
+  # Passes when exactly one assertion fails and it contains `expect`, or, if `expect` is null, none does.
   mkCase =
     name: host: modules: expect:
     let
@@ -39,12 +39,12 @@ let
   secretsCase =
     name: host:
     let
-      missing = lib.filter (s: !encrypted s.sopsFile s.name) (lib.attrValues host.config.sops.secrets);
+      missing = lib.filter (s: !encrypted s.sopsFile s.key) (lib.attrValues host.config.sops.secrets);
     in
     {
       name = "${name}'s secrets file is encrypted and holds every secret";
       ok = missing == [ ];
-      detail = "missing or unencrypted: ${toString (map (s: s.name) missing)}";
+      detail = "missing or unencrypted: ${toString (map (s: s.key) missing)}";
     };
 
   # The tests' throwaway key must never stand in for a real host's secrets.
@@ -76,6 +76,40 @@ let
       detail = "configurationLimit: ${builtins.toJSON limit}";
     };
 
+  # The security settings that must hold on every real host.
+  securityCase =
+    name: host:
+    let
+      c = host.config;
+      ssh = c.services.openssh;
+      checks = {
+        # NixOS adds root to the list itself, so it appears twice.
+        "nix trusted-users" = lib.unique c.nix.settings.trusted-users == [ "root" ];
+        "nix require-sigs" = c.nix.settings.require-sigs == true;
+        "nix allowed-users" =
+          c.nix.settings.allowed-users == [
+            "root"
+            "@wheel"
+          ]
+          ++ import ../../modules/nixos/login-users.nix;
+        "ssh PasswordAuthentication" = ssh.settings.PasswordAuthentication == false;
+        "ssh KbdInteractiveAuthentication" = ssh.settings.KbdInteractiveAuthentication == false;
+        "ssh PermitRootLogin" = ssh.settings.PermitRootLogin == "no";
+        "ssh AuthenticationMethods" = ssh.settings.AuthenticationMethods == "publickey";
+        "ssh AllowUsers" = ssh.settings.AllowUsers == [ "captain" ];
+        "ssh authorizedKeysInHomedir" = ssh.authorizedKeysInHomedir == false;
+        "firewall enable" = c.networking.firewall.enable == true;
+        "firewall filterForward" = c.networking.firewall.filterForward == true;
+        "nftables enable" = c.networking.nftables.enable == true;
+      };
+      wrong = lib.attrNames (lib.filterAttrs (_: ok: !ok) checks);
+    in
+    {
+      name = "${name} keeps its security settings";
+      ok = wrong == [ ];
+      detail = "wrong: ${toString wrong}";
+    };
+
   cases = [
     (mkCase "dcyclops passes" hosts.dcyclops [ ] null)
     (mkCase "tcyclops passes" hosts.tcyclops [ ] null)
@@ -97,22 +131,118 @@ let
     ] "UIDs and GIDs must be unique")
     (mkCase "container with a --private- flag" d [
       { containers.technitium.extraFlags = [ "--private-users-ownership=chown" ]; }
-    ] "keep their private network")
+    ] "would give the container host privileges")
     (mkCase "container without a private network" d [
       { containers.technitium.privateNetwork = lib.mkForce false; }
-    ] "keep their private network")
+    ] "would give the container host privileges")
     (mkCase "container with a macvlan" d [
       { containers.technitium.macvlans = [ "eth0" ]; }
-    ] "keep their private network")
+    ] "would give the container host privileges")
     (mkCase "container on a bridge" d [
       { containers.technitium.hostBridge = "br0"; }
-    ] "keep their private network")
+    ] "would give the container host privileges")
     (mkCase "container with an extra capability" d [
       { containers.technitium.additionalCapabilities = [ "CAP_NET_ADMIN" ]; }
-    ] "keep their private network")
+    ] "would give the container host privileges")
     (mkCase "container with a --network- flag" d [
       { containers.technitium.extraFlags = [ "--network-macvlan=eth0" ]; }
-    ] "keep their private network")
+    ] "would give the container host privileges")
+
+    (mkCase "container with privateUsers no" d [
+      { containers.technitium.privateUsers = lib.mkForce "no"; }
+    ] "containers.technitium.privateUsers")
+    (mkCase "container with an interface" d [
+      { containers.technitium.interfaces = [ "eth0" ]; }
+    ] "containers.technitium.interfaces")
+    (mkCase "container with an extra veth" d [
+      { containers.technitium.extraVeths.ve-x = { }; }
+    ] "containers.technitium.extraVeths")
+    (mkCase "container with a --capability flag" d [
+      { containers.technitium.extraFlags = [ "--capability=all" ]; }
+    ] "containers.technitium.extraFlags")
+    (mkCase "container with several flags in one entry" d [
+      { containers.technitium.extraFlags = [ "--bind=/:/x --capability=all" ]; }
+    ] "containers.technitium.extraFlags")
+    (mkCase "container with enableTun" d [
+      { containers.technitium.enableTun = true; }
+    ] "containers.technitium.enableTun")
+    (mkCase "container with an allowed device" d [
+      {
+        containers.technitium.allowedDevices = [
+          {
+            node = "/dev/kvm";
+            modifier = "rw";
+          }
+        ];
+      }
+    ] "containers.technitium.allowedDevices")
+    (mkCase "container with a bind mount" d [
+      { containers.technitium.bindMounts."/x".hostPath = "/"; }
+    ] "containers.technitium.bindMounts")
+    (mkCase "container with a forwarded port" d [
+      {
+        containers.technitium.forwardPorts = [
+          {
+            hostPort = 8080;
+            containerPort = 80;
+          }
+        ];
+      }
+    ] "containers.technitium.forwardPorts")
+    (mkCase "host without filterForward" d [
+      { networking.firewall.filterForward = lib.mkForce false; }
+    ] "filterForward")
+    (mkCase "host without nftables" d [
+      {
+        networking.nftables.enable = lib.mkForce false;
+        networking.firewall.filterForward = lib.mkForce false;
+      }
+    ] "networking.nftables.enable")
+    (mkCase "container with a data dir and a credential passes" d [
+      {
+        containers.web = container "10.233.0.20" 3001 // {
+          dataDir = "/var/lib/web";
+        };
+      }
+    ] null)
+
+    (mkCase "container name with an underscore" d [
+      { containers.bad_name = container "10.233.0.21" 3002; }
+    ] "must match [a-z][a-z0-9-]*")
+    (mkCase "container with a relative dataDir" d [
+      {
+        containers.web = container "10.233.0.20" 3001 // {
+          dataDir = "var/lib/web";
+        };
+      }
+    ] "containers.web.dataDir must be")
+    (mkCase "container with a ':' in its dataDir" d [
+      {
+        containers.web = container "10.233.0.20" 3001 // {
+          dataDir = "/a:b";
+        };
+      }
+    ] "containers.web.dataDir must be")
+    (mkCase "container with a '..' in its dataDir" d [
+      {
+        containers.web = container "10.233.0.20" 3001 // {
+          dataDir = "/a/../b";
+        };
+      }
+    ] "containers.web.dataDir must be")
+    (mkCase "container with a trailing slash in its dataDir" d [
+      {
+        containers.web = container "10.233.0.20" 3001 // {
+          dataDir = "/a/";
+        };
+      }
+    ] "containers.web.dataDir must be")
+    (mkCase "container named after an existing host group" d [
+      {
+        users.groups.shared.members = [ "captain" ];
+        containers.shared = container "10.233.0.22" 3003;
+      }
+    ] "containers.shared: the host already has")
 
     (mkCase "captain without an SSH key" d [
       { users.users.captain.openssh.authorizedKeys.keys = lib.mkForce [ ]; }
@@ -136,12 +266,27 @@ let
     (realSecretsCase "dcyclops" hosts.dcyclops)
     (realSecretsCase "tcyclops" hosts.tcyclops)
 
+    (securityCase "dcyclops" hosts.dcyclops)
+    (securityCase "tcyclops" hosts.tcyclops)
+
     (limitCase "dcyclops" hosts.dcyclops)
     (limitCase "tcyclops" hosts.tcyclops)
 
     (mkCase "technitium's LAN address not on an interface" d [
       { containers.technitium.lan.address = lib.mkForce "172.16.9.9"; }
     ] "containers.technitium.lan.address")
+    (mkCase "container with LAN options and no localAddress" d [
+      {
+        containers.web = {
+          uid = 3001;
+          config = { };
+          lan = {
+            hostNumber = 20;
+            ports = [ { port = 8080; } ];
+          };
+        };
+      }
+    ] "Give each container in `containers` a unique localAddress")
     (mkCase "container hostNumber shared" d [
       {
         containers.web = container "10.233.0.20" 3001 // {
@@ -163,11 +308,16 @@ let
   uidRangeCase =
     uid:
     let
-      cfg = d.extendModules { modules = [ { containers.out = container "10.233.0.9" uid; } ]; };
+      evaluates =
+        u:
+        (builtins.tryEval
+          (d.extendModules { modules = [ { containers.out = container "10.233.0.9" u; } ]; })
+          .config.containers.out.uid
+        ).success;
     in
     {
       name = "container uid ${toString uid} outside 3000-3999";
-      ok = !(builtins.tryEval cfg.config.containers.out.uid).success;
+      ok = evaluates 3001 && !evaluates uid;
       detail = "evaluated without an error";
     };
 
