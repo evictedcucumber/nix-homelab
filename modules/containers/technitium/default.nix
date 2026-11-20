@@ -1,6 +1,6 @@
 # Technitium DNS Server in a container, with DNS and its web interface on an address of its own
 # on the host's network. It forwards to Cloudflare directly over TLS, not through the host.
-{ config, lib, ... }:
+{ lib, ... }:
 let
   # Cloudflare's, without the host's Quad9 fallback.
   upstreams = lib.filter (u: u.name == "one.one.one.one") (import ../../nixos/dns-upstreams.nix);
@@ -11,7 +11,7 @@ in
   containers.technitium = {
     localAddress = "10.233.0.2";
     uid = 3000;
-    dataDir = "/var/lib/${config.containers.technitium.config.systemd.services.technitium-dns-server.serviceConfig.StateDirectory}";
+    dataDir = "/var/lib/technitium-dns-server";
     credentials = [ "technitium-admin-password" ];
     lan.hostNumber = 3;
     lan.ports = [

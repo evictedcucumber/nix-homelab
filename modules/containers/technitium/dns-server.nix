@@ -8,8 +8,11 @@
 }:
 let
   cfg = config.services.technitium-dns-server;
-  user = "technitium";
+  # The framework names the container's user after the container.
+  user = config.networking.hostName;
   credential = "technitium-admin-password";
+  # The password with its trailing newline stripped, readable by the service user only.
+  password = "/run/technitium-dns-server/password";
 
   # Applied on every start, so this is the source of truth for what the web interface shows.
   settings = {
@@ -49,7 +52,7 @@ let
 
       request --retry 60 --retry-delay 1 --retry-connrefused -o /dev/null https://127.0.0.1/
 
-      password=$(< "$CREDENTIALS_DIRECTORY/${credential}")
+      password=$(< ${password})
       login=$(printf %s "$password" | request --data-urlencode user=admin --data-urlencode pass@- "$api/user/login") || true
       token=$(jq -r 'select(.status == "ok") | .token' <<< "$login" || true)
       if [ -z "$token" ]; then
@@ -117,6 +120,8 @@ in
       # Keeps the framework's mode, as systemd would reset it to 0755 and the directory has the
       # certificate's private key.
       StateDirectoryMode = "0700";
+      RuntimeDirectory = "technitium-dns-server";
+      RuntimeDirectoryMode = "0700";
       # The host passes it in as a system credential, which stays out of the Nix store.
       ImportCredential = credential;
       # The nixpkgs command. The password is only read on the first start, and any later one
@@ -124,14 +129,18 @@ in
       ExecStart = lib.mkForce (
         pkgs.writeShellScript "technitium-dns-server-start" ''
           set -eu
-          file=$CREDENTIALS_DIRECTORY/${credential}
+          # Strips one trailing newline, as editors and echo add one.
+          content=$(cat "$CREDENTIALS_DIRECTORY/${credential}"; echo x)
+          content=''${content%x}
+          content=''${content%$'\n'}
           # Without a readable password the server falls back to "admin", so stop instead.
-          # One line only, so the server and the settings unit read the same password.
-          if [ ! -s "$file" ] || [ "$(wc -l < "$file")" -gt 0 ]; then
-            echo "The ${credential} secret must be a non-empty password without newlines." >&2
+          if [ -z "$content" ] || [[ $content == *$'\n'* ]]; then
+            echo "The ${credential} secret must be a non-empty password on one line." >&2
             exit 1
           fi
-          export DNS_SERVER_ADMIN_PASSWORD_FILE=$file
+          umask 077
+          printf %s "$content" > ${password}
+          export DNS_SERVER_ADMIN_PASSWORD_FILE=${password}
           exec ${lib.getExe cfg.package} "$STATE_DIRECTORY"
         ''
       );
