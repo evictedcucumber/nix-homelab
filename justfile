@@ -97,6 +97,9 @@ harden-keys:
     signing={{ signing_key }}
     dirs=(~/.ssh ~/.ssh/known_hosts.d "$(dirname "$admin")" "$(dirname "$signing")" "$hosts")
     files=({{ ssh_key }} "$admin" "$signing" "$hosts"/*.age ~/.ssh/known_hosts.d/*)
+    for p in "${dirs[@]}" "${files[@]}"; do
+        [ ! -e "$p" ] || [ -O "$p" ] || { echo "$p isn't owned by $(id -un): chown it, then run this again" >&2; exit 1; }
+    done
     for d in "${dirs[@]}"; do [ ! -d "$d" ] || chmod -c 700 "$d"; done
     for f in "${files[@]}"; do [ ! -f "$f" ] || chmod -c 600 "$f"; done
 
