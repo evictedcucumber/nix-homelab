@@ -43,9 +43,9 @@ After any install, run `just secrets-push <host>` before `just deploy`, `just re
 
 Technitium DNS Server has an address of its own on the host's network:
 
-| Service                                           | Host number | `tcyclops`   | `dcyclops`   |
-| ------------------------------------------------- | ----------- | ------------ | ------------ |
-| [Technitium](containers.md#technitium-dns-server) | 3           | `172.16.0.3` | `172.16.1.3` |
+| Service                                           | Host number | `tcyclops`     | `dcyclops`     |
+| ------------------------------------------------- | ----------- | -------------- | -------------- |
+| [Technitium](containers.md#technitium-dns-server) | 100         | `172.16.0.100` | `172.16.1.100` |
 
 A host sets only its network, as `lan.prefix = "172.16.0";`, and gets its own address (`.2`),
 the gateway (`.1`) and each container's address from it. A container's module sets the last

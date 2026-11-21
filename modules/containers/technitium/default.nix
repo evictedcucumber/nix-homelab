@@ -13,7 +13,7 @@ in
     uid = 3000;
     dataDir = "/var/lib/technitium-dns-server";
     credentials = [ "technitium-admin-password" ];
-    lan.hostNumber = 3;
+    lan.hostNumber = 100;
     lan.ports = [
       {
         port = 53;

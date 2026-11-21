@@ -37,7 +37,7 @@ The framework also adds options to each container, besides the NixOS ones:
 | Option                                | Effect                                                              |
 | ------------------------------------- | ------------------------------------------------------------------- |
 | `containers.<name>.lan`               | `address` and `ports`: forwards ports from the host's network, in a `<name>-dnat` nftables table |
-| `containers.<name>.lan.hostNumber`    | Last octet of its LAN address on the host's `lan.prefix`, unique and not the host's or the gateway's. Without it the LAN can't reach it. Taken: 3 (`technitium`) |
+| `containers.<name>.lan.hostNumber`    | Last octet of its LAN address on the host's `lan.prefix`, unique and not the host's or the gateway's. Without it the LAN can't reach it. Taken: 100 (`technitium`) |
 | `containers.<name>.uid`               | Required, unique, 3000-3999: the UID and GID of the container's user on the host, and 1000 inside |
 | `containers.<name>.dataDir`           | Path in the container that the host keeps at `/var/lib/container-data/<name>`, owned by that user. Must be a normalised absolute path with no `..` or trailing slash |
 | `containers.<name>.credentials`       | Sops secret ids, loaded into the container under the same names     |
@@ -109,11 +109,11 @@ named `technitium` at `10.233.0.2`. Clients reach it on its own address (see
 From another machine (`dig` isn't installed on the hosts):
 
 ```bash
-dig @172.16.0.3 example.com
+dig @172.16.0.100 example.com
 ```
 
 Ports 80 and 443 are open to every private range by design, so any client on the LAN can
-reach the web interface, at `https://172.16.0.3/`. Its certificate is self-signed, so
+reach the web interface, at `https://172.16.0.100/`. Its certificate is self-signed, so
 browsers warn about it. Log in as `admin`. The password is `technitium-admin-password` in
 `secrets/<host>.yaml`, and the server only reads it on its first start. It won't start if
 the secret is empty or has more than one line; a trailing newline is ignored. Changing the
