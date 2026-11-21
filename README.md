@@ -36,6 +36,7 @@ Run `just` to list the recipes:
 | `just secrets-keygen <host>`           | Make a host's age key, once per host         |
 | `just secrets-push <host>`             | Pin a host's SSH key and copy its age key there |
 | `just signing-key`                     | Create the deploy signing key if missing     |
+| `just harden-keys`                     | Make the control node's keys readable only by you |
 | `just vulnix <host>`                   | Scan a host's closure for known CVEs         |
 | `just deploy <host>`                   | Build and activate, offering a needed reboot |
 | `just deploy-test <host>`              | Same, but revert on the host's next reboot   |

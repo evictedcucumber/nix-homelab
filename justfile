@@ -87,6 +87,19 @@ signing-key:
     chmod 644 "$pub_tmp"
     mv "$pub_tmp" keys/nix-homelab-signing.pub
 
+# Restrict the control node's keys and pinned host keys to your user: 700 directories, 600 files
+harden-keys:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    shopt -s nullglob
+    admin=${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}
+    hosts=${NIX_HOMELAB_HOST_KEYS:-$HOME/.config/nix-homelab/hosts}
+    signing={{ signing_key }}
+    dirs=(~/.ssh ~/.ssh/known_hosts.d "$(dirname "$admin")" "$(dirname "$signing")" "$hosts")
+    files=({{ ssh_key }} "$admin" "$signing" "$hosts"/*.age ~/.ssh/known_hosts.d/*)
+    for d in "${dirs[@]}"; do [ ! -d "$d" ] || chmod -c 700 "$d"; done
+    for f in "${files[@]}"; do [ ! -f "$f" ] || chmod -c 600 "$f"; done
+
 # Scan a host's closure for known CVEs, built on this machine. Exit 2 means findings.
 vulnix host:
     #!/usr/bin/env bash
