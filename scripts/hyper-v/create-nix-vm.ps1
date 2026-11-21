@@ -292,6 +292,10 @@ function Remove-LabVM
                 Stop-VM -VM (Get-LabVM) -TurnOff -Force -Confirm:$false
             }
 
+            # With its disks attached, Remove-VM merges each checkpoint into its base
+            # disk in the background, which locks the disks deleted below.
+            Get-VMHardDiskDrive -VM (Get-LabVM) | Remove-VMHardDiskDrive
+
             Write-Host "Removing VM '$Name'..." -ForegroundColor Cyan
             Remove-VM -VM (Get-LabVM) -Force -Confirm:$false
         }
