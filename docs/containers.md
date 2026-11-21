@@ -59,6 +59,7 @@ log retention and minimal profile.
    address, so use the container's `10.233.0.x` one.
 5. An assertion fails the build if the name matches a user or group the host already has,
    such as `media`, because they would merge. Rename the container.
+6. If its web interface or dashboard needs a username, make it `lifepod`.
 
 Each container has its own firewall, inside the container, which drops everything in and
 out, including DNS. Outbound traffic has to pass both that firewall and the host's, so
@@ -114,7 +115,8 @@ dig @172.16.0.100 example.com
 
 Ports 80 and 443 are open to every private range by design, so any client on the LAN can
 reach the web interface, at `https://172.16.0.100/`. Its certificate is self-signed, so
-browsers warn about it. Log in as `admin`. The password is `technitium-admin-password` in
+browsers warn about it. Log in as `lifepod`. The server creates its user as `admin`, and the
+settings unit renames it on the first start. The password is `technitium-admin-password` in
 `secrets/<host>.yaml`, and the server only reads it on its first start. It won't start if
 the secret is empty or has more than one line; a trailing newline is ignored. Changing the
 secret later doesn't change the password: change it in the web interface first, as in the

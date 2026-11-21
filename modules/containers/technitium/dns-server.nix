@@ -14,6 +14,7 @@ let
   credential = "technitium-admin-password";
   # The password with its trailing newline stripped, readable by the service user only.
   password = "/run/technitium-dns-server/password";
+  adminUser = "lifepod";
 
   # Applied on every start, so this is the source of truth for what the web interface shows.
   settings = {
@@ -60,33 +61,54 @@ let
       request --retry 60 --retry-delay 1 --retry-connrefused -o /dev/null https://127.0.0.1/
 
       password=$(< ${password})
-      login=$(printf %s "$password" | request --data-urlencode user=admin --data-urlencode pass@- "$api/user/login") || true
-      token=$(jq -r 'select(.status == "ok") | .token' <<< "$login" || true)
+      # Sets $token, or leaves it empty with the server's reply in $login_reply.
+      login() {
+        login_reply=$(printf %s "$password" | request --data-urlencode "user=$1" --data-urlencode pass@- "$api/user/login") || true
+        token=$(jq -r 'select(.status == "ok") | .token' <<< "$login_reply" || true)
+      }
+      # Only the server saying so is a wrong login, anything else is retried.
+      rejected() { jq -e '.status == "error"' <<< "$login_reply" > /dev/null 2>&1; }
+      # The token goes in over stdin, so it stays out of the process list.
+      authorized() { printf 'Authorization: Bearer %s\n' "$token" | request -H @- "$@"; }
+      # Calls an API path with curl's other arguments, and exits unless the server answers ok.
+      call() {
+        local path=$1 reply
+        shift
+        reply=$(authorized "$@" "$api/$path")
+        if ! jq -e '.status == "ok"' <<< "$reply" > /dev/null; then
+          echo "$path failed: $(jq -r '.errorMessage // "no valid reply"' <<< "$reply")." >&2
+          exit 1
+        fi
+      }
+
+      login ${adminUser}
+      # The server creates its user as admin on the first start, so it is renamed once.
+      if [ -z "$token" ] && rejected; then
+        login admin
+        if [ -n "$token" ]; then
+          call admin/users/set --data-urlencode user=admin --data-urlencode newUser=${adminUser}
+          authorized -o /dev/null "$api/user/logout" || true
+          echo "Renamed the admin user to ${adminUser}."
+          login ${adminUser}
+        fi
+      fi
       if [ -z "$token" ]; then
-        echo "Login as admin failed: $(jq -r '.errorMessage // "no valid reply"' <<< "$login" || true)." >&2
-        # Only the server saying so is a wrong password, anything else is retried.
-        if jq -e '.status == "error"' <<< "$login" > /dev/null 2>&1; then
-          echo "The ${credential} secret must be the admin password the server already has, which it doesn't reset." >&2
+        echo "Login as ${adminUser} failed: $(jq -r '.errorMessage // "no valid reply"' <<< "$login_reply" || true)." >&2
+        if rejected; then
+          echo "The ${credential} secret must be the password the server already has, which it doesn't reset." >&2
           exit 2
         fi
         exit 1
       fi
-      # The token goes in over stdin, so it stays out of the process list.
-      authorized() { printf 'Authorization: Bearer %s\n' "$token" | request -H @- "$@"; }
       trap 'authorized -o /dev/null "$api/user/logout" || true' EXIT
 
-      reply=$(authorized ${
+      call settings/set ${
         lib.concatStringsSep " " (
           lib.mapAttrsToList (
             name: v: "--data-urlencode ${lib.escapeShellArg "${name}=${settingValue v}"}"
           ) settings
         )
-      } "$api/settings/set")
-
-      if ! jq -e '.status == "ok"' <<< "$reply" > /dev/null; then
-        echo "Applying the settings failed: $(jq -r '.errorMessage // "no valid reply"' <<< "$reply")." >&2
-        exit 1
-      fi
+      }
       echo "Applied the settings."
     '';
   };
