@@ -1,9 +1,21 @@
 # Technitium DNS Server in a container, with DNS and its web interface on an address of its own
-# on the host's network. It forwards to Cloudflare directly over TLS, not through the host.
+# on the host's network. It forwards to Cloudflare directly over TLS, not through the host, and
+# downloads its blocklists over HTTPS from public addresses only.
 { lib, ... }:
 let
   # Cloudflare's, without the host's Quad9 fallback.
   upstreams = lib.filter (u: u.name == "one.one.one.one") (import ../../nixos/dns-upstreams.nix);
+  # Never reachable for the blocklist downloads, so HTTPS can't reach the LAN or the host.
+  nonPublic = lib.concatStringsSep ", " [
+    "0.0.0.0/8"
+    "10.0.0.0/8"
+    "100.64.0.0/10"
+    "127.0.0.0/8"
+    "169.254.0.0/16"
+    "172.16.0.0/12"
+    "192.168.0.0/16"
+    "224.0.0.0/3"
+  ];
 in
 {
   imports = [ ../framework ];
@@ -26,7 +38,7 @@ in
       { port = 443; }
     ];
 
-    specialArgs = { inherit upstreams; };
+    specialArgs = { inherit upstreams nonPublic; };
 
     config.imports = [
       ./dns-server.nix
@@ -38,5 +50,6 @@ in
     iifname "ve-technitium" ip daddr { ${
       lib.concatMapStringsSep ", " (u: u.address) upstreams
     } } tcp dport 853 accept
+    iifname "ve-technitium" ip daddr != { ${nonPublic} } tcp dport 443 accept
   '';
 }

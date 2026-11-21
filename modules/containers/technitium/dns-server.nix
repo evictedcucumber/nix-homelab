@@ -4,6 +4,7 @@
   lib,
   pkgs,
   upstreams,
+  nonPublic,
   ...
 }:
 let
@@ -21,7 +22,13 @@ let
     dnssecValidation = true;
     # The default, but clients' queries are only forwarded for private networks.
     recursion = "AllowOnlyForPrivateNetworks";
-    enableBlocking = false;
+    enableBlocking = true;
+    # Downloaded every 24 hours, the default.
+    blockListUrls = lib.concatStringsSep "," [
+      "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/ultimate-onlydomains.txt"
+      "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/tif-onlydomains.txt"
+      "https://cdn.jsdelivr.net/gh/hagezi/nrd@latest/domains/nrd7.txt"
+    ];
     dnsServerEnableCheckForUpdate = false;
     loggingType = "Console";
     webServiceHttpPort = 80;
@@ -96,9 +103,10 @@ in
     firewallUDPPorts = [ 53 ];
   };
 
-  # Only the forwarders, over TLS. The host forwards these too.
+  # Only the forwarders over TLS, and the blocklist downloads. The host forwards these too.
   containerFirewall.extraOutputRules = ''
     ip daddr { ${lib.concatMapStringsSep ", " (u: u.address) upstreams} } tcp dport 853 accept
+    ip daddr != { ${nonPublic} } tcp dport 443 accept
   '';
 
   systemd.services.technitium-dns-server = {

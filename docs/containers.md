@@ -131,11 +131,14 @@ sudo nixos-container run technitium -- journalctl -u technitium-dns-server -u te
 
 It forwards to Cloudflare (`1.1.1.1` and `1.0.0.1`) over DNS-over-TLS, directly from the
 container rather than through the host. The container's firewall and a host forward rule
-allow only TCP 853 to those addresses, and the container doesn't use the host's DNS.
+allow only TCP 853 to those addresses, plus TCP 443 to public addresses for the blocklists,
+and the container doesn't use the host's DNS.
 DNSSEC validation is on. Clients talk to it in plain DNS, and only from private addresses
 (`10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`). The host itself keeps using `dnsdist`
 directly. Unlike `dnsdist`, Technitium forwards to Cloudflare only, with no Quad9 fallback.
 
-Blocking is off and there is no blocklist yet.
+Blocking is on, with HaGeZi's Ultimate and Threat Intelligence Feeds lists and its list of
+domains registered in the last 7 days, downloaded from jsDelivr every 24 hours. The URLs
+are `blockListUrls` in `dns-server.nix`.
 There is no query-log page, because it needs an app download, which the container can't
 make.
