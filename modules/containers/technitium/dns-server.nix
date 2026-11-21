@@ -15,6 +15,8 @@ let
   # The password with its trailing newline stripped, readable by the service user only.
   password = "/run/technitium-dns-server/password";
   adminUser = "lifepod";
+  # Never blocked. Replaces the web interface's allowed list on every start.
+  allowedDomains = [ ];
 
   # Applied on every start, so this is the source of truth for what the web interface shows.
   settings = {
@@ -110,6 +112,12 @@ let
         )
       }
       echo "Applied the settings."
+
+      call allowed/flush
+      ${lib.optionalString (allowedDomains != [ ]) ''
+        call allowed/import --data-urlencode ${lib.escapeShellArg "allowedZones=${lib.concatStringsSep "," allowedDomains}"}
+      ''}
+      echo "Applied ${toString (lib.length allowedDomains)} allowed domains."
     '';
   };
 in

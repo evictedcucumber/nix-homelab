@@ -141,6 +141,7 @@ directly. Unlike `dnsdist`, Technitium forwards to Cloudflare only, with no Quad
 
 Blocking is on, with HaGeZi's Ultimate and Threat Intelligence Feeds lists and its list of
 domains registered in the last 7 days, downloaded from jsDelivr every 24 hours. The URLs
-are `blockListUrls` in `dns-server.nix`.
+are `blockListUrls` in `dns-server.nix`. To never block a domain, add it to `allowedDomains`
+there. That list replaces the web interface's allowed list on every start.
 There is no query-log page, because it needs an app download, which the container can't
 make.
