@@ -33,7 +33,8 @@ Run `just` to list the recipes:
 | `just build <host>`                    | Build a host's system without activating it  |
 | `just set-password <user>`             | Write a login password's hash to `users/`    |
 | `just secrets-init <host>`             | Create a host's secrets file, never replacing |
-| `just secrets-rekey <host>`            | Pin a host's SSH key and encrypt its secrets for it |
+| `just secrets-keygen <host>`           | Make a host's age key, once per host         |
+| `just secrets-push <host>`             | Pin a host's SSH key and copy its age key there |
 | `just signing-key`                     | Create the deploy signing key if missing     |
 | `just vulnix <host>`                   | Scan a host's closure for known CVEs         |
 | `just deploy <host>`                   | Build and activate, offering a needed reboot |

@@ -6,7 +6,7 @@ signing_key := "~/.config/nix-homelab/signing.key"
 
 # Offer only the control node's key. Keep host keys in their own directory, one file per
 # address, so ~/.ssh/known_hosts is left untouched. Unknown and changed keys are refused: a
-# key is only pinned by 'just secrets-rekey', after its fingerprint is checked on the host's
+# key is only pinned by 'just secrets-push', after its fingerprint is checked on the host's
 # console. Connections to a host share one for a minute, so a deploy stays under the host's
 # SSH rate limit.
 export NIX_SSHOPTS := "-i " + ssh_key + " -o IdentitiesOnly=yes -o UserKnownHostsFile=~/.ssh/known_hosts.d/%h -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o ControlMaster=auto -o ControlPath=~/.ssh/nix-homelab-%C -o ControlPersist=60"
@@ -103,9 +103,13 @@ vulnix host:
 secrets-init host:
     scripts/secrets.sh init {{ host }}
 
-# Fetch a host's SSH key with ssh-keyscan and pin it after you check its fingerprint on the host's console, then encrypt its secrets for it
-secrets-rekey host: _known-hosts-dir
-    address=$(scripts/deploy.sh address {{ host }}) && scripts/secrets.sh rekey {{ host }} "$address"
+# Once per host: create its fixed age key, encrypted for the admin key and stored outside the repo, and set it as the host's recipient
+secrets-keygen host:
+    scripts/secrets.sh keygen {{ host }}
+
+# Pin a host's SSH key after you check its fingerprint on the host's console, then install its age key; run after every install
+secrets-push host: _known-hosts-dir
+    address=$(scripts/deploy.sh address {{ host }}) && scripts/secrets.sh push {{ host }} "$address"
 
 # Ask for a login password twice, then write its yescrypt hash to users/<user>.hash for the repo
 [arg("user", pattern="[a-z][a-z0-9_-]*")]
@@ -133,7 +137,7 @@ clean:
 [private]
 _vm-create host *flags: (iso host iso_dir) _known-hosts-dir
     dir="{{ iso_dir }}"; dir="${dir:-$({{ downloads }})}" && {{ elevated }} "$(wslpath -wa scripts/hyper-v/create-nix-vm.ps1)" -VM {{ host }} -IsoPath "$(wslpath -wa "$dir/{{ host }}-nix-auto.iso")" -Start {{ flags }}
-    @if [ {{ host }} != dev ]; then rm -f ~/.ssh/known_hosts.d/"$(scripts/deploy.sh address {{ host }})" && echo "{{ host }} has a new SSH host key, so it is no longer trusted and can't decrypt its secrets. Once it has booted, run 'just secrets-rekey {{ host }}' (compare the fingerprint on its console) and then 'just deploy {{ host }}'."; fi
+    @if [ {{ host }} != dev ]; then rm -f ~/.ssh/known_hosts.d/"$(scripts/deploy.sh address {{ host }})" && echo "{{ host }} has a new SSH host key, so it is no longer trusted and has no age key. Once it has booted, run 'just secrets-push {{ host }}' (compare the fingerprint on its console) and then 'just deploy {{ host }}'."; fi
 
 [arg("host", pattern="dcyclops|dev")]
 [private]

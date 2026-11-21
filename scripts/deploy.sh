@@ -56,11 +56,11 @@ target=$user@$(default_address "$host")
 # NIX_SSHOPTS is a word list, so it is left unquoted.
 # shellcheck disable=SC2086,SC2029
 ssh $NIX_SSHOPTS "$target" true || {
-    echo "cannot connect to $target: if its host key is unknown or changed, run 'just secrets-rekey $host' first" >&2
+    echo "cannot connect to $target: if its host key is unknown or changed, run 'just secrets-push $host' first" >&2
     exit 1
 }
 
-# The host can only decrypt its secrets if they're encrypted for its current SSH host key.
+# The host can only decrypt its secrets if they're encrypted for its age key and it has the key.
 scripts/secrets.sh check "$host" "$target"
 
 out=$(nix build --no-link --print-out-paths ".#nixosConfigurations.$host.config.system.build.toplevel")

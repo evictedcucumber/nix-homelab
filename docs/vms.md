@@ -67,7 +67,7 @@ sudo lvextend -r -L 64G vg0/nix
 | `just vm destroy <vm>`    | Removes `dcyclops` or `dev` with its disks and ISO              |
 | `just vm compact <vm>`    | Shrinks the VM's VHDX files                                     |
 
-After a reinstall, [rekey before anything else](networking.md#ssh-host-keys).
+After a reinstall, [push the key before anything else](networking.md#ssh-host-keys).
 
 `compact` runs `fstrim` on the guest, asks for `captain`'s sudo password, then shuts the VM
 down gracefully and compacts each disk. It refuses to compact if the VM doesn't stop within

@@ -31,12 +31,12 @@ forwarding on the WSL adapter.
 
 `just` keeps host keys in `~/.ssh/known_hosts.d/<address>`, one file per address, and never
 touches `~/.ssh/known_hosts`. It refuses a host whose key is unknown or has changed. The
-only way a key is pinned is `just secrets-rekey <host>`: it fetches the key with
+only way a key is pinned is `just secrets-push <host>`: it fetches the key with
 `ssh-keyscan`, shows its fingerprint, and writes the file only after you confirm it matches
 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the host's console.
 
 A reinstall changes the key, so `just vm create` and `just vm rebuild` remove the old one.
-After any install, run `just secrets-rekey <host>` before `just deploy`, `just reboot` or
+After any install, run `just secrets-push <host>` before `just deploy`, `just reboot` or
 `just vm compact`, which all fail until then.
 
 ## Service addresses

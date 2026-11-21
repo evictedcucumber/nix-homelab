@@ -23,6 +23,7 @@ which is why a standalone NixOS control node can't manage any host yet. See
 | Secret                       | Path, on the control node                                  | Keep it                              |
 | ---------------------------- | ---------------------------------------------------------- | ------------------------------------ |
 | Admin age key                | `~/.config/sops/age/keys.txt`                              | Password manager                     |
+| Host age keys                | `~/.config/nix-homelab/hosts/<host>.age`                   | Backup, encrypted for the admin key  |
 | Control-node SSH key         | `~/.ssh/nix-homelab-control-node.key`                      | Password manager, passphrase set     |
 | Main deploy signing key      | `~/.config/nix-homelab/signing.key`                        | Password manager                     |
 | Backup deploy signing key    | Not on the control node                                    | Password manager only, never on disk |
@@ -54,7 +55,7 @@ nix develop
 ```
 
 It provides `just`, `lefthook`, `nixos-rebuild`, the `nixd` language server, `sops`, `age`,
-`ssh-to-age`, `mkpasswd`, `vulnix`, `yq` and the formatters, and installs the Git
+`mkpasswd`, `vulnix`, `yq` and the formatters, and installs the Git
 [pre-commit hook](checks.md#pre-commit-checks). With [direnv](https://direnv.net), run `direnv allow`
 once instead and it loads automatically.
 
@@ -188,35 +189,43 @@ Do this once per VM, on the Hyper-V PC, from NixOS-WSL. The ISO installs the SSH
    just vm forwarding enable
    ```
 
-3. [Rekey and deploy](#rekey-and-deploy).
+3. [Push the key and deploy](#push-the-key-and-deploy).
 
 To throw away `dcyclops` and start again, run `just vm rebuild dcyclops` on the control
 node (NixOS-WSL), then Windows. See [vms.md](vms.md#rebuild-destroy-and-compact), and
 [Changing the disk layout](vms.md#changing-the-disk-layout) for when a reinstall is needed.
 
-### Rekey and deploy
+### Push the key and deploy
 
-**On:** control node, except the fingerprint check, which is on the host console. Rekeying
+**On:** control node, except the fingerprint check, which is on the host console. Pushing
 or deploying to `tcyclops` or `dcyclops` needs NixOS-WSL.
 
-A new install has a new SSH host key, so it can't decrypt `secrets/<host>.yaml` yet. Do
-this after every install, including `just vm rebuild`, and before any deploy, reboot or
-compact, which refuse a host whose key isn't pinned:
+A host decrypts `secrets/<host>.yaml` with its own age key. Make it once per host, then
+commit `.sops.yaml` and `secrets/<host>.yaml` (if it exists). It refuses if the key file
+exists:
 
 ```bash
-just secrets-rekey tcyclops
+just secrets-keygen tcyclops
 ```
 
-It shows the host's key fingerprint. On the host console, run
+A new install doesn't have the key, so push it after every install, including
+`just vm rebuild`, and before any deploy, reboot or compact, which refuse a host whose SSH
+key isn't pinned:
+
+```bash
+just secrets-push tcyclops
+```
+
+It shows the host's SSH key fingerprint. On the host console, run
 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` and compare, then answer yes to pin the
-key. See [After a reinstall](secrets.md#secrets-and-passwords). Then deploy:
+key. It then copies the age key to `/var/lib/sops-nix/key.txt` on the host, with one sudo
+prompt. See [After a reinstall](secrets.md#secrets-and-passwords). Then deploy:
 
 ```bash
 just deploy tcyclops
 ```
 
-Commit the changed `.sops.yaml` and `secrets/<host>.yaml`. Deploy later changes to a VM
-first.
+Deploy later changes to a VM first.
 
 ### Move an existing host here
 
@@ -230,7 +239,7 @@ ISO instead. Run the steps in this order. Steps 2 and 4 need NixOS-WSL for a VM.
 
 1. Run `just set-password` for `captain` and `riley`, and commit. Evaluation fails without
    them.
-2. `just secrets-rekey <host>`, then commit.
+2. `just secrets-keygen <host>`, commit, then `just secrets-push <host>`.
 3. If `secrets/<host>.yaml` has no `technitium-admin-password`, add it with
    `sops secrets/<host>.yaml`, as a random password, and commit. Technitium won't start
    without it.
@@ -246,7 +255,7 @@ ISO instead. Run the steps in this order. Steps 2 and 4 need NixOS-WSL for a VM.
 | After a NixOS-WSL restart         | Control node (NixOS-WSL), then Windows      | `just vm forwarding enable`, [as explained here](networking.md)   |
 | Changing a login password         | Control node                                | `just set-password <user>`, commit, deploy                        |
 | Changing a service password       | Control node                                | [Edit the secrets](#service-passwords), deploy                    |
-| After reinstalling a host         | Control node, and host console              | [Rekey and deploy](#rekey-and-deploy)                             |
+| After reinstalling a host         | Control node, and host console              | [Push the key and deploy](#push-the-key-and-deploy)               |
 | After a compromise                | Control node                                | [Rotate the secrets](#after-a-compromise)                         |
 
 ### Service passwords
@@ -273,9 +282,11 @@ on the host.
 
 **On:** control node.
 
-Rekeying doesn't change the values, and the old ciphertext stays in git history. After
-reinstalling a compromised host, or if a key leaked, rekey, then change the values with
-`sops secrets/<host>.yaml` and deploy. If the backup signing key was used on an untrusted
+Pushing the key doesn't change the values, and the old ciphertext stays in git history.
+After reinstalling a compromised host, or if a key leaked, delete the host's key file in
+`~/.config/nix-homelab/hosts/`, run `just secrets-keygen <host>`, commit, run
+`just secrets-push <host>` and deploy. Then change the values with
+`sops secrets/<host>.yaml` and deploy again. If the backup signing key was used on an untrusted
 machine or leaked, replace it as in [Deploy signing key](#deploy-signing-key).
 
 ## 5. Recovery
@@ -340,4 +351,6 @@ everywhere:
 2. Replace the admin recipient (the first one) in `.sops.yaml` with its public key.
 3. Move the old `secrets/<host>.yaml` files aside and run `just secrets-init <host>` for
    each host.
-4. [Rekey](#rekey-and-deploy) each host, then deploy.
+4. The host key files are encrypted for the old admin key, so delete them and run
+   `just secrets-keygen <host>` for each host, then commit.
+5. [Push the key](#push-the-key-and-deploy) to each host, then deploy.
