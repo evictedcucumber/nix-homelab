@@ -59,6 +59,20 @@ It provides `just`, `lefthook`, `nixos-rebuild`, the `nixd` language server, `so
 [pre-commit hook](checks.md#pre-commit-checks). With [direnv](https://direnv.net), run `direnv allow`
 once instead and it loads automatically.
 
+### PowerShell 7
+
+**On:** Windows.
+
+`just vm`, and `just iso` without `iso_dir`, run PowerShell 7. Install it with winget, which
+installs the MSIX package that the justfile looks for:
+
+```powershell
+winget install --id Microsoft.PowerShell --source winget
+```
+
+For the MSI install instead, pass its path, such as
+`just pwsh="/mnt/c/Program Files/PowerShell/7/pwsh.exe" vm ...`.
+
 ### Control-node SSH key
 
 **On:** control node.

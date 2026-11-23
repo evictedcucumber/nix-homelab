@@ -1,4 +1,5 @@
 #Requires -RunAsAdministrator
+#Requires -Version 7.0
 <#
 .SYNOPSIS
     Enable or disable IPv4 forwarding on the WSL and Hyper-V lab switch interfaces.
@@ -30,7 +31,7 @@
     Do not touch the WSL vEthernet interface or its Hyper-V firewall rule.
 
 .NOTES
-    Run in an elevated PowerShell session (Administrator).
+    Run in an elevated PowerShell 7 session (Administrator).
 #>
 
 [CmdletBinding(SupportsShouldProcess = $true)]
@@ -45,7 +46,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$State = if ($Action -eq 'Enable') { 'Enabled' } else { 'Disabled' }
+$State = $Action -eq 'Enable' ? 'Enabled' : 'Disabled'
 
 $WslAdapterNames = @('vEthernet (WSL)', 'vEthernet (WSL (Hyper-V firewall))')
 $WslVmCreatorId = '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}'

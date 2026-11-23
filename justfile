@@ -11,14 +11,19 @@ signing_key := "~/.config/nix-homelab/signing.key"
 # SSH rate limit.
 export NIX_SSHOPTS := "-i " + ssh_key + " -o IdentitiesOnly=yes -o UserKnownHostsFile=~/.ssh/known_hosts.d/%h -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o ControlMaster=auto -o ControlPath=~/.ssh/nix-homelab-%C -o ControlPersist=60"
 
-powershell := "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+# PowerShell 7, such as "/mnt/c/Program Files/PowerShell/7/pwsh.exe" for the MSI install,
+# or empty for the MSIX install from winget or the Microsoft Store
+pwsh := ""
+
+# A command rather than a value, so only the recipes that need it ask Windows for the MSIX path
+_pwsh := if pwsh != "" { quote(pwsh) } else { '"$(wslpath -u "$(cd /mnt/c && /mnt/c/Windows/System32/cmd.exe /d /c echo %LOCALAPPDATA% | tr -d "\r")")/Microsoft/WindowsApps/pwsh.exe"' }
 
 # Where ISOs go, or empty for the Windows Downloads folder
 iso_dir := ""
 
 # A command rather than a value, so only the recipes that need it start PowerShell
-downloads := 'p="$(' + powershell + " -NoProfile -NonInteractive -Command \"(New-Object -ComObject Shell.Application).Namespace('shell:Downloads').Self.Path\" | tr -d '\\r')\" && [ -n \"$p\" ] && wslpath -u \"$p\""
-elevated := powershell + ' -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -wa scripts/hyper-v/run-elevated.ps1)"'
+downloads := 'p="$(' + _pwsh + " -NoProfile -NonInteractive -Command \"(New-Object -ComObject Shell.Application).Namespace('shell:Downloads').Self.Path\" | tr -d '\\r')\" && [ -n \"$p\" ] && wslpath -u \"$p\""
+elevated := _pwsh + ' -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -wa scripts/hyper-v/run-elevated.ps1)"'
 
 # List available recipes
 default:
@@ -64,7 +69,7 @@ iso host out=iso_dir:
 # Manage a Hyper-V VM after a UAC prompt: create, rebuild, destroy or compact tcyclops, dcyclops or dev, or enable or disable forwarding
 [arg("action", pattern="create|rebuild|destroy|compact|forwarding")]
 vm action *args:
-    @{{ just_executable() }} iso_dir="{{ iso_dir }}" ssh_user="{{ ssh_user }}" ssh_key="{{ ssh_key }}" powershell="{{ powershell }}" _vm-{{ action }} {{ args }}
+    @{{ just_executable() }} iso_dir="{{ iso_dir }}" ssh_user="{{ ssh_user }}" ssh_key="{{ ssh_key }}" pwsh="{{ pwsh }}" _vm-{{ action }} {{ args }}
 
 # Create the deploy signing key if missing, and write its public half to keys/
 signing-key:

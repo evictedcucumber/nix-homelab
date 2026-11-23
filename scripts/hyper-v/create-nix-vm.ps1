@@ -1,4 +1,5 @@
 #Requires -RunAsAdministrator
+#Requires -Version 7.0
 <#
 .SYNOPSIS
     Creates or updates the NixOS tcyclops (test), dcyclops (dev) or dev (desktop)
@@ -131,7 +132,7 @@
     Shrink the test VM's disk files after trimming in the guest.
 
 .NOTES
-    Run in an elevated PowerShell session (Administrator).
+    Run in an elevated PowerShell 7 session (Administrator).
 #>
 
 [CmdletBinding(SupportsShouldProcess = $true)]

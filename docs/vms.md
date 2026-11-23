@@ -1,8 +1,9 @@
 # Hyper-V VMs
 
 `just vm ...` and `just iso` build and manage the VMs `tcyclops`, `dcyclops` and `dev` on
-the Windows PC, and need NixOS-WSL (see [Machines](hosts.md#machines)). The network they
-sit on is in [networking.md](networking.md). The steps for a first install are in
+the Windows PC, and need NixOS-WSL (see [Machines](hosts.md#machines)) and
+[PowerShell 7](manual-setup.md#powershell-7). The network they sit on is in
+[networking.md](networking.md). The steps for a first install are in
 [`manual-setup.md`](manual-setup.md#install-a-vm).
 
 Each VM is Generation 2, with nested virtualization and every integration service on, and

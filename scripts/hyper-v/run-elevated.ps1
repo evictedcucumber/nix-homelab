@@ -1,3 +1,4 @@
+#Requires -Version 7.0
 <#
 .SYNOPSIS
     Run a script from this folder elevated, for callers that aren't, such as WSL.
@@ -39,7 +40,7 @@ try
     $hash = (Get-FileHash -LiteralPath $ScriptPath -Algorithm SHA256).Hash
 
     $arguments = $args | ForEach-Object {
-        if ("$_" -match '^-[A-Za-z]\w*:?$') { "$_" } else { ConvertTo-Literal "$_" }
+        "$_" -match '^-[A-Za-z]\w*:?$' ? "$_" : (ConvertTo-Literal "$_")
     }
 
     # Passed on the command line, so only the copied script is read from disk. The open handle
@@ -51,7 +52,7 @@ try
 try
 {
     `$handle = [IO.File]::Open(`$script, 'Open', 'Read', 'Read')
-    `$actual = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(`$handle)) -replace '-'
+    `$actual = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData(`$handle))
     if (`$actual -ne '$hash') { throw "`$script changed after it was copied." }
     & `$script $arguments *>&1 | Tee-Object -LiteralPath `$log
 }
@@ -63,7 +64,7 @@ catch
 "@
 
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($runner))
-    $process = Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Verb RunAs -PassThru -ArgumentList (
+    $process = Start-Process "$PSHOME\pwsh.exe" -Verb RunAs -PassThru -ArgumentList (
         '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encoded
     )
 
