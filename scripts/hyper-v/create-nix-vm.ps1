@@ -158,7 +158,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 $actions = @('Destroy', 'Compact', 'Rebuild', 'Reinstall') | Where-Object { $PSBoundParameters[$_] }
-if (@($actions).Count -gt 1)
+if ($actions.Count -gt 1)
 {
     throw "-$($actions -join ', -') cannot be combined. Use only one of -Destroy, -Compact, -Rebuild and -Reinstall."
 }
@@ -215,7 +215,7 @@ $StorageName = $Name -replace '[\[\]]', ''
 
 function Get-LabVM
 {
-    $vms = @(Get-VM | Where-Object { $_.Name -eq $Name })
+    $vms = Get-VM | Where-Object { $_.Name -eq $Name }
     if ($vms.Count -gt 1)
     {
         throw "$($vms.Count) VMs are named '$Name'. Rename or remove the extra ones in Hyper-V Manager first."
@@ -492,7 +492,7 @@ function Test-CidrOverlap
 
 function Assert-NatAvailable
 {
-    foreach ($nat in @(Get-NetNat -ErrorAction SilentlyContinue))
+    foreach ($nat in Get-NetNat -ErrorAction SilentlyContinue)
     {
         $prefix = $nat.InternalIPInterfaceAddressPrefix
 

@@ -90,7 +90,7 @@ function Set-WslFirewallRule
     [CmdletBinding(SupportsShouldProcess = $true)]
     param()
 
-    $subnets = @($SwitchName | Where-Object { $LabSubnets.ContainsKey($_) } | ForEach-Object { $LabSubnets[$_] })
+    $subnets = $SwitchName | Where-Object { $LabSubnets.ContainsKey($_) } | ForEach-Object { $LabSubnets[$_] }
     if ($Action -eq 'Enable' -and $subnets.Count -eq 0)
     {
         Write-Warning "No known subnet for the given switches; not changing the Hyper-V firewall rule."
