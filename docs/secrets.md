@@ -6,6 +6,7 @@ Nothing secret is in the Nix store as plaintext, and no password is set by hand.
 | --- | --- | --- |
 | `captain` and `riley` login passwords | `users/<name>.hash`, yescrypt, in git | `hashedPassword` in `modules/nixos/common.nix` |
 | Technitium admin password | `secrets/<host>.yaml`, encrypted with sops | sops-nix decrypts it on the host, and a systemd credential carries it into its [container](containers.md#containers) |
+| Nginx Proxy Manager admin password | `secrets/<host>.yaml`, encrypted with sops | As for Technitium, into the [`proxy` container](containers.md#nginx-proxy-manager) |
 
 **Keys.** Each host decrypts with its own age key, kept on the host in
 `/var/lib/sops-nix/key.txt`, so a reinstall doesn't change `.sops.yaml` or the secrets
@@ -23,8 +24,8 @@ sops so that a fresh install can log in before it has its host key.
 
 **Service passwords.** `just secrets-init <host>` asks twice for each password, then creates
 `secrets/<host>.yaml` encrypted for the admin key only, and never replaces a file. Edit or read it with
-`sops`. Technitium's password is set on its first start only, so changing it needs the
-[rotation order](manual-setup.md#service-passwords). No decrypted file belongs in the repo,
+`sops`. Technitium's and Nginx Proxy Manager's passwords are set on their first start only, so
+changing them needs the [rotation order](manual-setup.md#service-passwords). No decrypted file belongs in the repo,
 and `.gitignore` blocks the usual names (`*.dec`, `*.decrypted`, `keys.txt`).
 
 **New host key.** `just secrets-keygen <host>` sets the recipient marked `# host` in
@@ -32,8 +33,8 @@ and `.gitignore` blocks the usual names (`*.dec`, `*.decrypted`, `keys.txt`).
 `secrets/<host>.yaml` if it exists. It refuses if the key file exists. Commit both files
 once.
 
-**After a reinstall.** The new install has no key yet, so its Technitium container fails
-and restarts until you push it. `just secrets-push <host>` pins the host's SSH key after you
+**After a reinstall.** The new install has no key yet, so its Technitium and Nginx Proxy Manager containers fail
+and restart until you push it. `just secrets-push <host>` pins the host's SSH key after you
 check its fingerprint on the host's console (see
 [SSH host keys](networking.md#ssh-host-keys)), decrypts the host's age key with the admin
 key and copies it to the host, using one sudo prompt. The key only goes through pipes and

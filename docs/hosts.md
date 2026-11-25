@@ -81,7 +81,9 @@ allowed users and the password-hash check all use. A new user also needs an acco
 and outbound NTP, NTS and DNS over TLS, plus their replies. Hosts can't start any other
 outbound connection, so everything reaches them by `just deploy` from the control node. IPv6 is off,
 and hosts don't answer ping. A host can also connect to its own [containers](containers.md#containers),
-and forwards inbound DNS and web traffic for one extra address to [Technitium](containers.md#technitium-dns-server).
+and forwards inbound DNS and web traffic for its extra addresses to
+[Technitium](containers.md#technitium-dns-server) and
+[Nginx Proxy Manager](containers.md#nginx-proxy-manager).
 
 DNS goes from `systemd-resolved` to `dnsdist`, which sends it over TLS to Cloudflare, or
 to Quad9 while Cloudflare is down, and returns to Cloudflare when it recovers. There's no

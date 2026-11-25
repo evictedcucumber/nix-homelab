@@ -41,11 +41,13 @@ After any install, run `just secrets-push <host>` before `just deploy`, `just re
 
 ## Service addresses
 
-Technitium DNS Server has an address of its own on the host's network:
+Technitium DNS Server and Nginx Proxy Manager each have an address of their own on the
+host's network:
 
-| Service                                           | Host number | `tcyclops`     | `dcyclops`     |
-| ------------------------------------------------- | ----------- | -------------- | -------------- |
-| [Technitium](containers.md#technitium-dns-server) | 100         | `172.16.0.100` | `172.16.1.100` |
+| Service                                                  | Host number | `tcyclops`     | `dcyclops`     |
+| -------------------------------------------------------- | ----------- | -------------- | -------------- |
+| [Technitium](containers.md#technitium-dns-server)        | 100         | `172.16.0.100` | `172.16.1.100` |
+| [Nginx Proxy Manager](containers.md#nginx-proxy-manager) | 101         | `172.16.0.101` | `172.16.1.101` |
 
 A host sets only its network, as `lan.prefix = "172.16.0";`, and gets its own address (`.2`),
 the gateway (`.1`) and each container's address from it. A container's module sets the last
