@@ -86,7 +86,8 @@ and forwards inbound DNS and web traffic for one extra address to [Technitium](c
 DNS goes from `systemd-resolved` to `dnsdist`, which sends it over TLS to Cloudflare, or
 to Quad9 while Cloudflare is down, and returns to Cloudflare when it recovers. There's no
 plain DNS fallback, and the firewall blocks outbound port 53. `chrony` uses
-`time.cloudflare.com` over NTS.
+`time.cloudflare.com` over NTS. Containers don't use it: they resolve through
+[Technitium](containers.md#technitium-dns-server).
 
 ### Logs
 

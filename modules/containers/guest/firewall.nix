@@ -6,8 +6,6 @@ let
 in
 {
   options.containerFirewall = {
-    allowDns = lib.mkEnableOption "DNS through the host, which also opens it on the host's firewall";
-
     allowFrom = lib.mkOption {
       type = lib.types.attrsOf (lib.types.listOf lib.types.port);
       default = { };
@@ -43,7 +41,7 @@ in
 
             oifname "lo" accept
             ct state { established, related } accept
-            ${lib.optionalString cfg.allowDns ''
+            ${lib.optionalString (config.networking.nameservers != [ ]) ''
               ip daddr { ${lib.concatStringsSep ", " config.networking.nameservers} } meta l4proto { tcp, udp } th dport 53 accept
             ''}
             ${cfg.extraOutputRules}

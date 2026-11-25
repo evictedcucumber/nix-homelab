@@ -20,6 +20,8 @@ in
 {
   imports = [ ../framework ];
 
+  containerDns = "technitium";
+
   containers.technitium = {
     localAddress = "10.233.0.2";
     uid = 3000;

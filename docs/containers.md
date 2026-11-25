@@ -62,12 +62,12 @@ log retention and minimal profile.
 6. If its web interface or dashboard needs a username, make it `lifepod`.
 
 Each container has its own firewall, inside the container, which drops everything in and
-out, including DNS. Outbound traffic has to pass both that firewall and the host's, so
-allowing something on one side changes nothing until the other allows it too:
+out, except DNS to the host's `containerDns` container. Outbound traffic has to pass both
+that firewall and the host's, so allowing something on one side changes nothing until the
+other allows it too:
 
 | To allow             | In the container's `config`                                  | On the host                                                        |
 | -------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------ |
-| DNS                  | `containerFirewall.allowDns = true;`                         | Nothing, this opens it there too                                   |
 | Outbound connections | `containerFirewall.extraOutputRules = "tcp dport 443 accept";` | `networking.firewall.extraForwardRules = ''iifname "ve-web" tcp dport 443 accept'';` |
 | Inbound from the host | `networking.firewall.allowedTCPPorts = [ 80 ];`              | Nothing, the host can connect to its containers                    |
 | Inbound from another container | `containerFirewall.allowFrom.web = [ 8080 ];`, in the destination, naming the source. TCP only | Nothing, this opens the port there too and forwards only it, from only `web` |
@@ -80,9 +80,12 @@ always blocks the rest:
 - A container can't reach other containers, except the TCP ports the destination lists in
   `containerFirewall.allowFrom` for that source, or forge its source address. It can't
   reach them through their `forwardPorts` either.
-- A container that hasn't enabled DNS can't reach any port on the host. One that has can
-  only reach port 53, and its lookups go over TLS. They do leave the host, so a
-  compromised container could still smuggle data out through them.
+- A container can't reach any port on the host. Its DNS goes to the `containerDns`
+  container (Technitium) in plain DNS, over UDP and TCP 53, and that is the only thing it
+  can reach in another container without `allowFrom`. The host drops new queries over 50 a
+  second, with bursts of 100, from each container, so one can't flood the server the LAN
+  also uses. Technitium sends back only answers and the ICMP errors they need. Its lookups
+  do leave the host, so a compromised container could still smuggle data out through them.
 
 A host rule like the one in the table also reaches the LAN. Add an `ip daddr` match to
 limit it. Assertions stop a host from turning off `privateNetwork` or `privateUsers`, or
@@ -133,11 +136,12 @@ sudo nixos-container run technitium -- journalctl -u technitium-dns-server -u te
 
 It forwards to Cloudflare (`1.1.1.1` and `1.0.0.1`) over DNS-over-TLS, directly from the
 container rather than through the host. The container's firewall and a host forward rule
-allow only TCP 853 to those addresses, plus TCP 443 to public addresses for the blocklists,
-and the container doesn't use the host's DNS.
+allow only TCP 853 to those addresses, plus TCP 443 to public addresses for the blocklists.
 DNSSEC validation is on. Clients talk to it in plain DNS, and only from private addresses
-(`10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`). The host itself keeps using `dnsdist`
-directly. Unlike `dnsdist`, Technitium forwards to Cloudflare only, with no Quad9 fallback.
+(`10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`). It sets `containerDns`, so every
+container on the host, itself included, resolves through `10.233.0.2`. The host itself
+keeps using `dnsdist` directly. Unlike `dnsdist`, Technitium forwards to Cloudflare only,
+with no Quad9 fallback.
 
 Blocking is on, with HaGeZi's Ultimate and Threat Intelligence Feeds lists and its list of
 domains registered in the last 7 days, downloaded from jsDelivr every 24 hours. The URLs
