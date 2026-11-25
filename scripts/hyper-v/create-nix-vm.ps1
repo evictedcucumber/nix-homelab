@@ -172,7 +172,7 @@ if ($actions.Count -gt 1)
 $VMConfigs = @{
     tcyclops = @{
         Name          = "[nix] tcyclops.homelab.zezura.cc"
-        MemoryStartup = 4GB
+        MemoryStartup = 8GB
         CPUCount      = 2
         VHDSize       = 512GB
         DataVHDSize   = 8TB
@@ -184,7 +184,7 @@ $VMConfigs = @{
     }
     dcyclops = @{
         Name          = "[nix] dcyclops.homelab.zezura.cc"
-        MemoryStartup = 4GB
+        MemoryStartup = 8GB
         CPUCount      = 2
         VHDSize       = 512GB
         DataVHDSize   = 8TB
