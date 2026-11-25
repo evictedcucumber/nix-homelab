@@ -5,6 +5,7 @@
   pkgs,
   upstreams,
   nonPublic,
+  records,
   ...
 }:
 let
@@ -17,6 +18,8 @@ let
   adminUser = "lifepod";
   # Never blocked. Replaces the web interface's allowed list on every start.
   allowedDomains = [ ];
+  # Names under the host's domain and their addresses. The zone is replaced on every start.
+  zone = config.networking.domain;
 
   # Applied on every start, so this is the source of truth for what the web interface shows.
   settings = {
@@ -121,6 +124,19 @@ let
         call allowed/import --data-urlencode ${lib.escapeShellArg "allowedZones=${lib.concatStringsSep "," allowedDomains}"}
       ''}
       echo "Applied ${toString (lib.length allowedDomains)} allowed domains."
+
+      zones=$(authorized "$api/zones/list")
+      if jq -e --arg zone ${lib.escapeShellArg zone} '.response.zones | any(.name == $zone)' <<< "$zones" > /dev/null; then
+        call zones/delete --data-urlencode zone=${lib.escapeShellArg zone}
+      fi
+      call zones/create --data-urlencode zone=${lib.escapeShellArg zone} --data-urlencode type=Primary
+      ${lib.concatStringsSep "\n" (
+        lib.mapAttrsToList (
+          name: address:
+          "call zones/records/add --data-urlencode zone=${lib.escapeShellArg zone} --data-urlencode ${lib.escapeShellArg "domain=${name}.${zone}"} --data-urlencode type=A --data-urlencode ${lib.escapeShellArg "ipAddress=${address}"}"
+        ) records
+      )}
+      echo "Replaced the ${zone} zone with ${toString (lib.length (lib.attrNames records))} records."
     '';
   };
 in

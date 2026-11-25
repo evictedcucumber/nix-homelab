@@ -20,7 +20,10 @@ in
     ];
 
     config = {
-      imports = [ my-nixpkgs.nixosModules.nginx-proxy-manager ];
+      imports = [
+        my-nixpkgs.nixosModules.nginx-proxy-manager
+        ./settings.nix
+      ];
 
       services.nginx-proxy-manager = {
         enable = true;
