@@ -49,6 +49,12 @@ host's network:
 | [Technitium](containers.md#technitium-dns-server)        | 100         | `172.16.0.100` | `172.16.1.100` |
 | [Nginx Proxy Manager](containers.md#nginx-proxy-manager) | 101         | `172.16.0.101` | `172.16.1.101` |
 
+Technitium also answers for names under `homelab.zezura.cc`: the host's own name is its
+address, `dns.` is Technitium's, and `proxy.`, `technitium.` and `nginx.` are Nginx Proxy
+Manager's. Each host's Technitium knows only its own host's names. The last two are proxied
+to the Technitium and Nginx Proxy Manager web interfaces, over plain HTTP on port 80. Only
+clients that use Technitium for DNS can resolve them.
+
 A host sets only its network, as `lan.prefix = "172.16.0";`, and gets its own address (`.2`),
 the gateway (`.1`) and each container's address from it. A container's module sets the last
 octet once, as `containers.<name>.lan.hostNumber`. Without a `lan.prefix`, the container has

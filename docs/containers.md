@@ -147,6 +147,12 @@ Blocking is on, with HaGeZi's Ultimate and Threat Intelligence Feeds lists and i
 domains registered in the last 7 days, downloaded from jsDelivr every 24 hours. The URLs
 are `blockListUrls` in `dns-server.nix`. To never block a domain, add it to `allowedDomains`
 there. That list replaces the web interface's allowed list on every start.
+The `homelab.zezura.cc` zone holds the host's own name (its LAN address, such as
+`tcyclops.homelab.zezura.cc`), `dns` (Technitium's), and `proxy`, `technitium` and `nginx`
+(Nginx Proxy Manager's), so the names resolve for every client that uses it. The
+records are `records` in `default.nix`, and a name whose container has no LAN address is left
+out. The unit deletes and recreates the zone on every start, so anything added to it in the
+web interface is lost.
 There is no query-log page, because it needs an app download, which the container can't
 make.
 
@@ -168,12 +174,26 @@ its first start, when no user exists. Changing the secret later doesn't change t
 change it in the web interface first, as in the
 [rotation order](manual-setup.md#service-passwords).
 
+On a client that uses Technitium for DNS it is also at `http://nginx.homelab.zezura.cc/`.
+
+`nginx-proxy-manager-settings` applies this through the API on every start, as `lifepod`:
+
+| Proxy host | Forwards to |
+| --- | --- |
+| `technitium.homelab.zezura.cc` | `https://10.233.0.2:443`, Technitium's web interface, which the proxy container's firewall and Technitium's `allowFrom` open |
+| `nginx.homelab.zezura.cc` | `http://127.0.0.1:81`, the admin interface |
+
+Both are plain HTTP on port 80, with no certificate. The default site is `444`, so a request
+for any other name gets no reply. Proxy hosts made in the web interface are left alone, but
+one for either name above is overwritten. The unit needs the secret to be the current
+admin password, like Technitium's, and stops without retrying when the login is rejected.
+
 Check the logs from the host:
 
 ```bash
-sudo nixos-container run proxy -- journalctl -u nginx-proxy-manager -u nginx-proxy-manager-nginx -u nginx-proxy-manager-prepare
+sudo nixos-container run proxy -- journalctl -u nginx-proxy-manager -u nginx-proxy-manager-nginx -u nginx-proxy-manager-prepare -u nginx-proxy-manager-settings
 ```
 
-It has no outbound rules yet, so it can't reach the internet: no Let's Encrypt
-certificates. It resolves names through Technitium. Allow outbound connections as in
+Its only outbound rule is TCP 443 to Technitium, so it can't reach the internet: no Let's
+Encrypt certificates. It resolves names through Technitium. Allow outbound connections as in
 [Adding a container](#adding-a-container).
