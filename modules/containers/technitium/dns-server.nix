@@ -163,6 +163,9 @@ in
       StateDirectoryMode = "0700";
       RuntimeDirectory = "technitium-dns-server";
       RuntimeDirectoryMode = "0700";
+      # The blocklists take about 0.8 GB, and 1.5 GB while their daily update reloads them.
+      # .NET sizes its heap to this, so it doesn't grow into the host's memory.
+      MemoryMax = "2.5G";
       # The host passes it in as a system credential, which stays out of the Nix store.
       ImportCredential = credential;
       # The nixpkgs command. The password is only read on the first start, and any later one
