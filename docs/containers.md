@@ -6,7 +6,7 @@ on a host until a container is listed in `modules/containers/default.nix`. Each 
 in its own `modules/containers/<name>/`, imports `../framework`, and only needs a unique
 address in `10.233.0.0/24` (the host is `10.233.0.1`), a unique `uid` in 3000-3999 and a
 name of up to 11 characters, matching `[a-z][a-z0-9-]*`. Taken so far: `10.233.0.2` and
-uid 3000 (`technitium`).
+uid 3000 (`technitium`), and `10.233.0.3` and uid 3001 (`proxy`).
 Name it after its service: the name is also its hostname, under the host's domain, so
 the one below is `web.homelab.zezura.cc` inside the container.
 
@@ -15,8 +15,8 @@ the one below is `web.homelab.zezura.cc` inside the container.
   imports = [ ../framework ];
 
   containers.web = {
-    localAddress = "10.233.0.3";
-    uid = 3001;
+    localAddress = "10.233.0.4";
+    uid = 3002;
     config = {
       services.nginx.enable = true;
       networking.firewall.allowedTCPPorts = [ 80 ];
@@ -37,7 +37,7 @@ The framework also adds options to each container, besides the NixOS ones:
 | Option                                | Effect                                                              |
 | ------------------------------------- | ------------------------------------------------------------------- |
 | `containers.<name>.lan`               | `address` and `ports`: forwards ports from the host's network, in a `<name>-dnat` nftables table |
-| `containers.<name>.lan.hostNumber`    | Last octet of its LAN address on the host's `lan.prefix`, unique and not the host's or the gateway's. Without it the LAN can't reach it. Taken: 100 (`technitium`) |
+| `containers.<name>.lan.hostNumber`    | Last octet of its LAN address on the host's `lan.prefix`, unique and not the host's or the gateway's. Without it the LAN can't reach it. Taken: 100 (`technitium`), 101 (`proxy`) |
 | `containers.<name>.uid`               | Required, unique, 3000-3999: the UID and GID of the container's user on the host, and 1000 inside |
 | `containers.<name>.dataDir`           | Path in the container that the host keeps at `/var/lib/container-data/<name>`, owned by that user. Must be a normalised absolute path with no `..` or trailing slash |
 | `containers.<name>.credentials`       | Sops secret ids, loaded into the container under the same names     |
@@ -62,12 +62,12 @@ log retention and minimal profile.
 6. If its web interface or dashboard needs a username, make it `lifepod`.
 
 Each container has its own firewall, inside the container, which drops everything in and
-out, including DNS. Outbound traffic has to pass both that firewall and the host's, so
-allowing something on one side changes nothing until the other allows it too:
+out, except DNS to the host's `containerDns` container. Outbound traffic has to pass both
+that firewall and the host's, so allowing something on one side changes nothing until the
+other allows it too:
 
 | To allow             | In the container's `config`                                  | On the host                                                        |
 | -------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------ |
-| DNS                  | `containerFirewall.allowDns = true;`                         | Nothing, this opens it there too                                   |
 | Outbound connections | `containerFirewall.extraOutputRules = "tcp dport 443 accept";` | `networking.firewall.extraForwardRules = ''iifname "ve-web" tcp dport 443 accept'';` |
 | Inbound from the host | `networking.firewall.allowedTCPPorts = [ 80 ];`              | Nothing, the host can connect to its containers                    |
 | Inbound from another container | `containerFirewall.allowFrom.web = [ 8080 ];`, in the destination, naming the source. TCP only | Nothing, this opens the port there too and forwards only it, from only `web` |
@@ -80,9 +80,12 @@ always blocks the rest:
 - A container can't reach other containers, except the TCP ports the destination lists in
   `containerFirewall.allowFrom` for that source, or forge its source address. It can't
   reach them through their `forwardPorts` either.
-- A container that hasn't enabled DNS can't reach any port on the host. One that has can
-  only reach port 53, and its lookups go over TLS. They do leave the host, so a
-  compromised container could still smuggle data out through them.
+- A container can't reach any port on the host. Its DNS goes to the `containerDns`
+  container (Technitium) in plain DNS, over UDP and TCP 53, and that is the only thing it
+  can reach in another container without `allowFrom`. The host drops new queries over 50 a
+  second, with bursts of 100, from each container, so one can't flood the server the LAN
+  also uses. Technitium sends back only answers and the ICMP errors they need. Its lookups
+  do leave the host, so a compromised container could still smuggle data out through them.
 
 A host rule like the one in the table also reaches the LAN. Add an `ip daddr` match to
 limit it. Assertions stop a host from turning off `privateNetwork` or `privateUsers`, or
@@ -133,11 +136,12 @@ sudo nixos-container run technitium -- journalctl -u technitium-dns-server -u te
 
 It forwards to Cloudflare (`1.1.1.1` and `1.0.0.1`) over DNS-over-TLS, directly from the
 container rather than through the host. The container's firewall and a host forward rule
-allow only TCP 853 to those addresses, plus TCP 443 to public addresses for the blocklists,
-and the container doesn't use the host's DNS.
+allow only TCP 853 to those addresses, plus TCP 443 to public addresses for the blocklists.
 DNSSEC validation is on. Clients talk to it in plain DNS, and only from private addresses
-(`10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`). The host itself keeps using `dnsdist`
-directly. Unlike `dnsdist`, Technitium forwards to Cloudflare only, with no Quad9 fallback.
+(`10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`). It sets `containerDns`, so every
+container on the host, itself included, resolves through `10.233.0.2`. The host itself
+keeps using `dnsdist` directly. Unlike `dnsdist`, Technitium forwards to Cloudflare only,
+with no Quad9 fallback.
 
 Blocking is on, with HaGeZi's Ultimate and Threat Intelligence Feeds lists and its list of
 domains registered in the last 7 days, downloaded from jsDelivr every 24 hours. The URLs
@@ -145,3 +149,31 @@ are `blockListUrls` in `dns-server.nix`. To never block a domain, add it to `all
 there. That list replaces the web interface's allowed list on every start.
 There is no query-log page, because it needs an app download, which the container can't
 make.
+
+## Nginx Proxy Manager
+
+`modules/containers/proxy/` runs Nginx Proxy Manager on every host, in a container named
+`proxy` at `10.233.0.3`. It's the `services.nginx-proxy-manager` module from the custom
+nixpkgs, left at its defaults apart from the first admin login.
+
+| Service | Port |
+| --- | --- |
+| Proxy hosts | 80 and 443 |
+| Admin web interface | 81, plain HTTP |
+
+The admin interface is at `http://172.16.0.101:81/` on tcyclops. Log in as
+`lifepod@homelab.zezura.cc`, because the app logs in by email. The password is
+`nginx-proxy-manager-admin-password` in `secrets/<host>.yaml`, and the app only reads it on
+its first start, when no user exists. Changing the secret later doesn't change the password:
+change it in the web interface first, as in the
+[rotation order](manual-setup.md#service-passwords).
+
+Check the logs from the host:
+
+```bash
+sudo nixos-container run proxy -- journalctl -u nginx-proxy-manager -u nginx-proxy-manager-nginx -u nginx-proxy-manager-prepare
+```
+
+It has no outbound rules yet, so it can't reach the internet: no Let's Encrypt
+certificates. It resolves names through Technitium. Allow outbound connections as in
+[Adding a container](#adding-a-container).

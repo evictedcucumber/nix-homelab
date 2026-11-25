@@ -89,11 +89,16 @@ let
       }
     ];
 
-  dnsInterfaces = lib.pipe config.containers [
-    (lib.filterAttrs (_: c: c.config.containerFirewall.allowDns))
-    lib.attrNames
-    (map (name: ''"ve-${name}"''))
-  ];
+  dns = config.containerDns;
+  dnsAddress = config.containers.${dns}.localAddress;
+  dnsRule = ''iifname "ve-*" oifname "ve-${dns}" ip daddr ${dnsAddress} meta l4proto { tcp, udp } th dport 53 accept'';
+  # Per container, so one can't flood the server the LAN also uses. Far above normal lookups.
+  dnsLimitRule = ''iifname "ve-*" oifname "ve-${dns}" ct state new add @dns-rate { ip saddr limit rate over 50/second burst 100 packets } drop'';
+  # Answers, and only the ICMP errors DNS and TCP need, not redirects.
+  dnsReplyRules = ''
+    iifname "ve-${dns}" oifname "ve-*" ct state established accept
+    iifname "ve-${dns}" oifname "ve-*" ct state related icmp type { destination-unreachable, time-exceeded } accept
+  '';
 
   # Each container's allowFrom as the connections it permits, with the container's address.
   allowed = lib.concatLists (
@@ -117,6 +122,13 @@ let
     a: ''iifname "ve-${a.dst}" oifname "ve-${a.src}" ct state { established, related } accept'';
 in
 {
+  options.containerDns = lib.mkOption {
+    type = lib.types.nullOr lib.types.str;
+    default = null;
+    example = "technitium";
+    description = "The container every container resolves names through, over plain DNS.";
+  };
+
   options.containers = lib.mkOption {
     type = lib.types.attrsOf (
       lib.types.submodule (
@@ -139,7 +151,7 @@ in
                 # With the hostName NixOS sets from the attribute name, this makes <service>.<domain>.
                 inherit (host.networking) domain;
                 enableIPv6 = false;
-                nameservers = [ hostAddress ];
+                nameservers = lib.optional (dns != null) dnsAddress;
                 # The host's resolv.conf points at its own loopback.
                 useHostResolvConf = false;
               };
@@ -166,6 +178,10 @@ in
         assertion = lib.all (a: config.containers ? ${a.src}) allowed;
         message = "containerFirewall.allowFrom names a container that isn't in `containers`.";
       }
+      {
+        assertion = dns == null || config.containers ? ${dns};
+        message = "containerDns names a container that isn't in `containers`.";
+      }
     ]
     ++ lib.concatLists (lib.mapAttrsToList containerAssertions config.containers)
     ++ lib.concatLists (lib.mapAttrsToList validationAssertions config.containers);
@@ -175,22 +191,26 @@ in
     # Container files keep their in-container UIDs on disk, which can match host users.
     systemd.tmpfiles.rules = [ "d /var/lib/nixos-containers 0700 root root -" ];
 
-    # Containers resolve through the host, so their lookups also leave over TLS.
-    services.resolved.settings.Resolve.DNSStubListenerExtra = hostAddress;
-    # Root in a container can flush its firewall, so the host only opens DNS to those that asked.
-    networking.firewall.extraInputRules = lib.mkIf (dnsInterfaces != [ ]) ''
-      iifname { ${lib.concatStringsSep ", " dnsInterfaces} } meta l4proto { tcp, udp } th dport 53 accept
-    '';
-    networking.firewall.extraForwardRules = lib.concatMapStringsSep "\n" allowRule allowed;
+    networking.firewall.extraForwardRules = lib.concatStringsSep "\n" (
+      map allowRule allowed ++ lib.optional (dns != null) dnsRule
+    );
 
     networking.nftables.tables.container-guard = {
       family = "inet";
       content = ''
+        set dns-rate {
+          type ipv4_addr
+          flags dynamic
+          timeout 1m
+        }
+
         chain prerouting {
           type filter hook prerouting priority mangle; policy accept;
 
           # The firewall's reverse path check is loose, which lets a container forge sources.
           iifname "ve-*" fib saddr . iif oif missing drop
+          # Nor can the LAN, whose replies, once DNATed to a container, would pass the forward chain.
+          iifname != "lo" iifname != "ve-*" ip saddr ${subnet} drop
         }
 
         chain input {
@@ -198,7 +218,7 @@ in
 
           # Runs before the firewall, which accepts SSH on every interface.
           iifname "ve-*" meta nfproto ipv6 drop
-          iifname "ve-*" ct state != { established, related } ip daddr . meta l4proto . th dport != { ${hostAddress} . tcp . 53, ${hostAddress} . udp . 53 } drop
+          iifname "ve-*" ct state != { established, related } drop
         }
 
         chain forward {
@@ -207,6 +227,7 @@ in
           # Runs before the firewall, which accepts anything DNATed by another container's forwardPorts.
           iifname "ve-*" meta nfproto ipv6 drop
           ${lib.concatMapStringsSep "\n" (a: "${allowRule a}\n${replyRule a}") allowed}
+          ${lib.optionalString (dns != null) "${dnsLimitRule}\n${dnsRule}\n${dnsReplyRules}"}
           iifname "ve-*" oifname "ve-*" drop
         }
       '';

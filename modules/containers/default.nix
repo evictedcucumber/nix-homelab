@@ -2,6 +2,7 @@
 # makes it an address.
 {
   imports = [
+    ./proxy
     ./technitium
   ];
 }

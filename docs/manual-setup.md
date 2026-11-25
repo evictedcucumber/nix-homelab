@@ -168,7 +168,8 @@ Commit them. Run `just set-password <user>` again to change one, then deploy.
 **On:** control node.
 
 If `secrets/<host>.yaml` is missing, create it, encrypted for the admin key only. It asks
-twice for each service password, such as the Technitium admin password, so generate them in
+twice for each service password, such as the Technitium and Nginx Proxy Manager admin
+passwords, so generate them in
 your password manager and keep them there. It never replaces a file. `secrets/tcyclops.yaml` and
 `secrets/dcyclops.yaml` already exist.
 
@@ -254,12 +255,12 @@ ISO instead. Run the steps in this order. Steps 2 and 4 need NixOS-WSL for a VM.
 1. Run `just set-password` for `captain` and `riley`, and commit. Evaluation fails without
    them.
 2. `just secrets-keygen <host>`, commit, then `just secrets-push <host>`.
-3. If `secrets/<host>.yaml` has no `technitium-admin-password`, add it with
-   `sops secrets/<host>.yaml`, as a random password, and commit. Technitium won't start
-   without it.
+3. If `secrets/<host>.yaml` lacks `technitium-admin-password` or
+   `nginx-proxy-manager-admin-password`, add each missing one with
+   `sops secrets/<host>.yaml`, as a random password, and commit. The deploy fails without them.
 4. `just deploy <host>`. The sudo prompt wants `captain`'s old password, because nothing is
    activated yet.
-5. Afterwards, the Technitium admin password is the sops one, and `captain`'s sudo
+5. Afterwards, the Technitium and Nginx Proxy Manager admin passwords are the sops ones, and `captain`'s sudo
    password is the one from `users/captain.hash`.
 
 ## 4. Recurring
@@ -276,7 +277,8 @@ ISO instead. Run the steps in this order. Steps 2 and 4 need NixOS-WSL for a VM.
 
 **On:** control node.
 
-The only key is `technitium-admin-password`. Edit or read it with sops:
+The keys are `technitium-admin-password` and `nginx-proxy-manager-admin-password`. Edit or
+read them with sops:
 
 ```bash
 sops secrets/dcyclops.yaml
@@ -286,9 +288,9 @@ sops secrets/dcyclops.yaml
 sops -d --extract '["technitium-admin-password"]' secrets/dcyclops.yaml
 ```
 
-Technitium only reads it on its first start, so rotate it in this order: change the
-password in the web interface, logged in with the old one, then put the new one in sops and
-deploy. If `technitium-dns-server-settings` already failed on a mismatch, fix it and run
+Technitium and Nginx Proxy Manager only read theirs on their first start, so rotate in this
+order: change the password in the web interface, logged in with the old one, then put the
+new one in sops and deploy. If `technitium-dns-server-settings` already failed on a mismatch, fix it and run
 `sudo nixos-container run technitium -- systemctl restart technitium-dns-server-settings`
 on the host.
 
