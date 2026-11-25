@@ -59,7 +59,7 @@ deploy-test host: _known-hosts-dir
 
 # Reboot the host, which also drops a deploy-test
 reboot host: _known-hosts-dir
-    address=$(scripts/deploy.sh address {{ host }}) && ssh -t $NIX_SSHOPTS "{{ ssh_user }}@$address" sudo systemctl reboot
+    address=$(scripts/deploy.sh address {{ host }}) && ssh -t $NIX_SSHOPTS "{{ ssh_user }}@$address" sudo systemctl reboot --no-block
 
 # Build a VM's unattended-install ISO into out, by default Windows Downloads; booting it wipes the VM's disk
 iso host out=iso_dir:
