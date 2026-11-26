@@ -50,8 +50,8 @@ host's network:
 | [Nginx Proxy Manager](containers.md#nginx-proxy-manager) | 101         | `172.16.0.101` | `172.16.1.101` |
 
 Technitium also answers for names under `homelab.zezura.cc`: the host's own name is its
-address, `dns.` is Technitium's, and `proxy.`, `technitium.` and `nginx.` are Nginx Proxy
-Manager's. Each host's Technitium knows only its own host's names. The last two are proxied
+address, `dns.` is Technitium's (its DNS over TLS and HTTPS name), and `proxy.`,
+`technitium.` and `nginx.` are Nginx Proxy Manager's. Each host's Technitium knows only its own host's names. The last two are proxied
 to the Technitium and Nginx Proxy Manager web interfaces, over plain HTTP on port 80. Only
 clients that use Technitium for DNS can resolve them.
 

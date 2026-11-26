@@ -6,6 +6,7 @@
   upstreams,
   nonPublic,
   records,
+  dataDir,
   ...
 }:
 let
@@ -40,33 +41,62 @@ let
     ];
     dnsServerEnableCheckForUpdate = false;
     loggingType = "Console";
-    webServiceHttpPort = 80;
-    webServiceTlsPort = 443;
-    webServiceEnableTls = true;
-    webServiceUseSelfSignedTlsCertificate = true;
-    webServiceHttpToTlsRedirect = true;
-    # Clients only use plain DNS.
+    enableDnsOverTls = true;
+    dnsOverTlsPort = 853;
+    enableDnsOverHttps = true;
+    dnsOverHttpsPort = 443;
+    # Plain HTTP, HTTP/3 and QUIC are left off.
     enableDnsOverHttp = false;
-    enableDnsOverTls = false;
-    enableDnsOverHttps = false;
     enableDnsOverHttp3 = false;
     enableDnsOverQuic = false;
   };
 
+  # The web interface, which is only reached through the proxy. Set before the rest, because its
+  # old ports (80 and 443) are the ones DNS over HTTPS needs.
+  webSettings = {
+    webServiceHttpPort = 5380;
+    webServiceTlsPort = 53443;
+    webServiceEnableTls = true;
+    webServiceUseSelfSignedTlsCertificate = true;
+    webServiceHttpToTlsRedirect = true;
+  };
+
+  # The host writes the file after Let's Encrypt has issued the certificate.
+  certificateFile = "${dataDir}/dns-tls.pfx";
+  certificateSettings = {
+    dnsTlsCertificatePath = certificateFile;
+    dnsTlsCertificatePassword = "";
+  };
+
   settingValue = v: if lib.isBool v then lib.boolToString v else toString v;
+  settingArgs =
+    attrs:
+    lib.concatStringsSep " " (
+      lib.mapAttrsToList (
+        name: v: "--data-urlencode ${lib.escapeShellArg "${name}=${settingValue v}"}"
+      ) attrs
+    );
 
   applySettings = pkgs.writeShellApplication {
     name = "technitium-apply-settings";
     runtimeInputs = [
+      pkgs.coreutils
       pkgs.curl
       pkgs.jq
     ];
     text = ''
-      api=https://127.0.0.1/api
       # -k because the certificate is self-signed, and this stays inside the container.
       request() { curl -ksS --max-time 30 "$@"; }
 
-      request --retry 60 --retry-delay 1 --retry-connrefused -o /dev/null https://127.0.0.1/
+      # Servers from before the web interface moved still listen on 443, because the
+      # environment only applies on the first start. --fail skips DNS over HTTPS answering there.
+      for _ in {1..60}; do
+        for port in ${toString webSettings.webServiceTlsPort} 443; do
+          if request --fail -o /dev/null "https://127.0.0.1:$port/"; then break 2; fi
+        done
+        sleep 1
+      done
+      api=https://127.0.0.1:$port/api
 
       password=$(< ${password})
       # Sets $token, or leaves it empty with the server's reply in $login_reply.
@@ -110,13 +140,11 @@ let
       fi
       trap 'authorized -o /dev/null "$api/user/logout" || true' EXIT
 
-      call settings/set ${
-        lib.concatStringsSep " " (
-          lib.mapAttrsToList (
-            name: v: "--data-urlencode ${lib.escapeShellArg "${name}=${settingValue v}"}"
-          ) settings
-        )
-      }
+      call settings/set ${settingArgs webSettings}
+      # It moves to its new ports a few seconds after the reply, and only then is 443 free.
+      request --fail --retry 60 --retry-delay 1 --retry-connrefused -o /dev/null https://127.0.0.1:${toString webSettings.webServiceTlsPort}/
+      api=https://127.0.0.1:${toString webSettings.webServiceTlsPort}/api
+      call settings/set ${settingArgs settings}
       echo "Applied the settings."
 
       call allowed/flush
@@ -137,6 +165,17 @@ let
         ) records
       )}
       echo "Replaced the ${zone} zone with ${toString (lib.length (lib.attrNames records))} records."
+
+      # The server learns the path only here, and a file that isn't there yet would fail the
+      # call. After that it reloads the file whenever it changes.
+      until [ -e ${certificateFile} ]; do
+        echo "Waiting for the DNS certificate, which the host writes once it has issued one."
+        sleep 30
+      done
+      # Logs in again, as waiting can outlast the session.
+      login ${adminUser}
+      call settings/set ${settingArgs certificateSettings}
+      echo "Applied the DNS certificate."
     '';
   };
 in
@@ -146,7 +185,7 @@ in
     openFirewall = true;
     firewallTCPPorts = [
       53
-      80
+      853
       443
     ];
     firewallUDPPorts = [ 53 ];
@@ -163,8 +202,8 @@ in
     # Settings that restart the web service (a few seconds after the reply) are set here too,
     # so that the unit only restarts it when they have been changed since.
     environment = {
-      DNS_SERVER_WEB_SERVICE_HTTP_PORT = toString settings.webServiceHttpPort;
-      DNS_SERVER_WEB_SERVICE_HTTPS_PORT = toString settings.webServiceTlsPort;
+      DNS_SERVER_WEB_SERVICE_HTTP_PORT = toString webSettings.webServiceHttpPort;
+      DNS_SERVER_WEB_SERVICE_HTTPS_PORT = toString webSettings.webServiceTlsPort;
       DNS_SERVER_WEB_SERVICE_ENABLE_HTTPS = "true";
       DNS_SERVER_WEB_SERVICE_USE_SELF_SIGNED_CERT = "true";
       DNS_SERVER_WEB_SERVICE_HTTP_TO_TLS_REDIRECT = "true";

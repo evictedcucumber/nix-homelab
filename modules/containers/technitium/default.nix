@@ -1,8 +1,10 @@
-# Technitium DNS Server in a container, with DNS and its web interface on an address of its own
-# on the host's network. It forwards to Cloudflare directly over TLS, not through the host, and
-# downloads its blocklists over HTTPS from public addresses only.
+# Technitium DNS Server in a container, with DNS, DNS over TLS and DNS over HTTPS on an address
+# of its own on the host's network. Its web interface is only reachable through the proxy. It
+# forwards to Cloudflare directly over TLS, not through the host, and downloads its blocklists
+# over HTTPS from public addresses only.
 { config, lib, ... }:
 let
+  dataDir = "/var/lib/technitium-dns-server";
   # Cloudflare's, without the host's Quad9 fallback.
   upstreams = lib.filter (u: u.name == "one.one.one.one") (import ../../nixos/dns-upstreams.nix);
   nonPublic = lib.concatStringsSep ", " (import ./non-public.nix);
@@ -34,7 +36,7 @@ in
   containers.technitium = {
     localAddress = "10.233.0.2";
     uid = 3000;
-    dataDir = "/var/lib/technitium-dns-server";
+    inherit dataDir;
     credentials = [ "technitium-admin-password" ];
     lan.hostNumber = 100;
     lan.ports = [
@@ -45,17 +47,24 @@ in
           "udp"
         ];
       }
-      { port = 80; }
+      { port = 853; }
       { port = 443; }
     ];
 
-    specialArgs = { inherit upstreams nonPublic records; };
+    specialArgs = {
+      inherit
+        upstreams
+        nonPublic
+        records
+        dataDir
+        ;
+    };
 
     config = {
       imports = [ ./dns-server.nix ];
 
       # Only the proxy, which forwards technitium.<domain> to the web interface.
-      containerFirewall.allowFrom.proxy = [ 443 ];
+      containerFirewall.allowFrom.proxy = [ 53443 ];
     };
   };
 

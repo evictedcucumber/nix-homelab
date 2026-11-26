@@ -108,7 +108,9 @@ named `technitium` at `10.233.0.2`. Clients reach it on its own address (see
 | Service | Port |
 | --- | --- |
 | DNS | 53, UDP and TCP, plain |
-| Web interface | 443 over HTTPS, with port 80 redirecting to it |
+| DNS over TLS | 853, with the [certificate](#certificate) |
+| DNS over HTTPS | 443, at `https://dns.homelab.zezura.cc/dns-query` |
+| Web interface | 53443 over HTTPS, with port 5380 redirecting to it. Only the proxy reaches it, at `https://technitium.homelab.zezura.cc` |
 
 From another machine (`dig` isn't installed on the hosts):
 
@@ -116,9 +118,16 @@ From another machine (`dig` isn't installed on the hosts):
 dig @172.16.0.100 example.com
 ```
 
-Ports 80 and 443 are open to every private range by design, so any client on the LAN can
-reach the web interface, at `https://172.16.0.100/`. Its certificate is self-signed, so
-browsers warn about it. Log in as `lifepod`. The server creates its user as `admin`, and the
+`kdig` (from `knot-dnsutils`) tests the encrypted ones:
+
+```bash
+kdig +tls-host=dns.homelab.zezura.cc @172.16.0.100 +tls example.com
+```
+
+The DNS ports are open to every private range by design. A client that checks the
+certificate has to connect by the name `dns.homelab.zezura.cc`, not the IP. The web
+interface isn't on the LAN address: use `http://technitium.homelab.zezura.cc`, through the
+proxy, from a client that uses Technitium for DNS. Log in as `lifepod`. The server creates its user as `admin`, and the
 settings unit renames it on the first start. The password is `technitium-admin-password` in
 `secrets/<host>.yaml`, and the server only reads it on its first start. It won't start if
 the secret is empty or has more than one line; a trailing newline is ignored. Changing the
@@ -137,9 +146,9 @@ sudo nixos-container run technitium -- journalctl -u technitium-dns-server -u te
 It forwards to Cloudflare (`1.1.1.1` and `1.0.0.1`) over DNS-over-TLS, directly from the
 container rather than through the host. The container's firewall and a host forward rule
 allow only TCP 853 to those addresses, plus TCP 443 to public addresses for the blocklists.
-DNSSEC validation is on. Clients talk to it in plain DNS, and only from private addresses
-(`10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`). It sets `containerDns`, so every
-container on the host, itself included, resolves through `10.233.0.2`. The host itself
+DNSSEC validation is on. Clients talk to it in plain DNS, DNS over TLS or DNS over HTTPS,
+and only from private addresses (`10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`). It
+sets `containerDns`, so every container on the host, itself included, resolves through `10.233.0.2`. The host itself
 keeps using `dnsdist` directly. Unlike `dnsdist`, Technitium forwards to Cloudflare only,
 with no Quad9 fallback.
 
@@ -202,7 +211,7 @@ On a client that uses Technitium for DNS it is also at `http://nginx.homelab.zez
 
 | Proxy host | Forwards to |
 | --- | --- |
-| `technitium.homelab.zezura.cc` | `https://10.233.0.2:443`, Technitium's web interface, which the proxy container's firewall and Technitium's `allowFrom` open |
+| `technitium.homelab.zezura.cc` | `https://10.233.0.2:53443`, Technitium's web interface, which the proxy container's firewall and Technitium's `allowFrom` open |
 | `nginx.homelab.zezura.cc` | `http://127.0.0.1:81`, the admin interface |
 
 Both are plain HTTP on port 80, with no certificate. The default site is `444`, so a request
@@ -216,6 +225,6 @@ Check the logs from the host:
 sudo nixos-container run proxy -- journalctl -u nginx-proxy-manager -u nginx-proxy-manager-nginx -u nginx-proxy-manager-prepare -u nginx-proxy-manager-settings
 ```
 
-Its only outbound rule is TCP 443 to Technitium, so it can't reach the internet: no Let's
-Encrypt certificates. It resolves names through Technitium. Allow outbound connections as in
+Its only outbound rules are TCP 53443 to Technitium, plus DNS, so it can't reach the
+internet: no Let's Encrypt certificates. It resolves names through Technitium. Allow outbound connections as in
 [Adding a container](#adding-a-container).

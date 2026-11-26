@@ -17,7 +17,7 @@ let
     "technitium.${domain}" = {
       scheme = "https";
       host = "10.233.0.2";
-      port = 443;
+      port = 53443;
     };
     "nginx.${domain}" = {
       scheme = "http";
@@ -109,7 +109,7 @@ let
 in
 {
   # Only the dashboard, which technitium.<domain> forwards to.
-  containerFirewall.extraOutputRules = "ip daddr 10.233.0.2 tcp dport 443 accept";
+  containerFirewall.extraOutputRules = "ip daddr 10.233.0.2 tcp dport 53443 accept";
 
   systemd.services.nginx-proxy-manager-settings = {
     description = "Apply the Nginx Proxy Manager settings";
