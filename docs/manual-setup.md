@@ -169,7 +169,7 @@ Commit them. Run `just set-password <user>` again to change one, then deploy.
 
 If `secrets/<host>.yaml` is missing, create it, encrypted for the admin key only. It asks
 twice for each service password, such as the Technitium and Nginx Proxy Manager admin
-passwords, so generate them in
+passwords, and for the Cloudflare API token, so generate them in
 your password manager and keep them there. It never replaces a file. `secrets/tcyclops.yaml` and
 `secrets/dcyclops.yaml` already exist.
 

@@ -23,15 +23,16 @@ a password, then deploy. The hashes are public, because this repo is, so anyone 
 guess the password offline, and a long random password is the defence. They stay out of
 sops so that a fresh install can log in before it has its host key.
 
-**Service passwords.** `just secrets-init <host>` asks twice for each password, then creates
+**Service secrets.** `just secrets-init <host>` asks twice for each password and for the
+Cloudflare API token below, then creates
 `secrets/<host>.yaml` encrypted for the admin key only, and never replaces a file. Edit or read it with
 `sops`. Technitium's and Nginx Proxy Manager's passwords are set on their first start only, so
 changing them needs the [rotation order](manual-setup.md#service-passwords). No decrypted file belongs in the repo,
 and `.gitignore` blocks the usual names (`*.dec`, `*.decrypted`, `keys.txt`).
 
-**Cloudflare API token.** The key is `cloudflare-dns-api-token`, the bare token on one line,
-which `just secrets-init` doesn't ask for: add it with `sops secrets/<host>.yaml` before
-deploying, or the deploy fails. It lets the host answer Let's Encrypt's DNS challenge for
+**Cloudflare API token.** The key is `cloudflare-dns-api-token`, the bare token on one line.
+`just secrets-init` asks for it, and a file made before that needs it added with
+`sops secrets/<host>.yaml` before deploying, or the deploy fails. It lets the host answer Let's Encrypt's DNS challenge for
 `homelab.zezura.cc`, which is the only DNS record it ever creates. In the Cloudflare
 dashboard, go to My Profile, API Tokens, Create Token, Create Custom Token, and give it:
 

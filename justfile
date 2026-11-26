@@ -120,7 +120,7 @@ vulnix host:
     fi
     exit "$rc"
 
-# Ask twice for each service password, then create secrets/<host>.yaml encrypted for the admin key; never overwrites
+# Ask twice for each service password and the Cloudflare token, then create secrets/<host>.yaml encrypted for the admin key; never overwrites
 secrets-init host:
     scripts/secrets.sh init {{ host }}
 
