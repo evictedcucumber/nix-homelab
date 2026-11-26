@@ -51,9 +51,15 @@ host's network:
 
 Technitium also answers for names under `homelab.zezura.cc`: the host's own name is its
 address, `dns.` is Technitium's (its DNS over TLS and HTTPS name), and `proxy.`,
-`technitium.` and `nginx.` are Nginx Proxy Manager's. Each host's Technitium knows only its own host's names. The last two are proxied
-to the Technitium and Nginx Proxy Manager web interfaces, over plain HTTP on port 80. Only
-clients that use Technitium for DNS can resolve them.
+`technitium.` and `nginx.` are Nginx Proxy Manager's. Each host's Technitium knows only its
+own host's names. The last two are proxied to the Technitium and Nginx Proxy Manager web
+interfaces, over plain HTTP on port 80. Only clients that use Technitium for DNS can resolve
+them.
+
+Technitium answers on its address at 53 (plain), 853 (DNS over TLS) and 443 (DNS over HTTPS,
+at `https://dns.homelab.zezura.cc/dns-query`). The two encrypted ones use a Let's Encrypt
+[certificate](containers.md#certificate) for `*.homelab.zezura.cc`, so connect by name, not
+by IP. The other containers resolve through it over DNS over TLS.
 
 A host sets only its network, as `lan.prefix = "172.16.0";`, and gets its own address (`.2`),
 the gateway (`.1`) and each container's address from it. A container's module sets the last

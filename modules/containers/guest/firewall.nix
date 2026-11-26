@@ -3,6 +3,12 @@
 { config, lib, ... }:
 let
   cfg = config.containerFirewall;
+  # With resolved, the framework sets DNS over TLS. Otherwise the container is the DNS server.
+  dnsPorts =
+    if config.services.resolved.enable then
+      "tcp dport 853"
+    else
+      "meta l4proto { tcp, udp } th dport 53";
 in
 {
   options.containerFirewall = {
@@ -42,7 +48,7 @@ in
             oifname "lo" accept
             ct state { established, related } accept
             ${lib.optionalString (config.networking.nameservers != [ ]) ''
-              ip daddr { ${lib.concatStringsSep ", " config.networking.nameservers} } meta l4proto { tcp, udp } th dport 53 accept
+              ip daddr { ${lib.concatStringsSep ", " config.networking.nameservers} } ${dnsPorts} accept
             ''}
             ${cfg.extraOutputRules}
           }

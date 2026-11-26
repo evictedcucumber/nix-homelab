@@ -81,11 +81,14 @@ always blocks the rest:
   `containerFirewall.allowFrom` for that source, or forge its source address. It can't
   reach them through their `forwardPorts` either.
 - A container can't reach any port on the host. Its DNS goes to the `containerDns`
-  container (Technitium) in plain DNS, over UDP and TCP 53, and that is the only thing it
-  can reach in another container without `allowFrom`. The host drops new queries over 50 a
-  second, with bursts of 100, from each container, so one can't flood the server the LAN
-  also uses. Technitium sends back only answers and the ICMP errors they need. Its lookups
-  do leave the host, so a compromised container could still smuggle data out through them.
+  container (Technitium) over strict DNS over TLS (TCP 853, checked against
+  `dns.homelab.zezura.cc`), and that is the only thing it can reach in another container
+  without `allowFrom`. Technitium itself uses its own server in plain DNS, and a container
+  resolves nothing until Technitium has its [certificate](#certificate). The host drops
+  new queries over 50 a second, with bursts of 100, from each container, so one can't flood
+  the server the LAN also uses. Technitium sends back only answers and the ICMP errors they
+  need. Its lookups do leave the host, so a compromised container could still smuggle data
+  out through them.
 
 A host rule like the one in the table also reaches the LAN. Add an `ip daddr` match to
 limit it. Assertions stop a host from turning off `privateNetwork` or `privateUsers`, or
@@ -148,8 +151,9 @@ container rather than through the host. The container's firewall and a host forw
 allow only TCP 853 to those addresses, plus TCP 443 to public addresses for the blocklists.
 DNSSEC validation is on. Clients talk to it in plain DNS, DNS over TLS or DNS over HTTPS,
 and only from private addresses (`10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`). It
-sets `containerDns`, so every container on the host, itself included, resolves through `10.233.0.2`. The host itself
-keeps using `dnsdist` directly. Unlike `dnsdist`, Technitium forwards to Cloudflare only,
+sets `containerDns`, so every container on the host, itself included, resolves through
+`10.233.0.2`: the others with `systemd-resolved` over DNS over TLS. The host itself keeps
+using `dnsdist` directly. Unlike `dnsdist`, Technitium forwards to Cloudflare only,
 with no Quad9 fallback.
 
 Blocking is on, with HaGeZi's Ultimate and Threat Intelligence Feeds lists and its list of

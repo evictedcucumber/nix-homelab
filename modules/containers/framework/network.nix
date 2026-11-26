@@ -91,7 +91,7 @@ let
 
   dns = config.containerDns;
   dnsAddress = config.containers.${dns}.localAddress;
-  dnsRule = ''iifname "ve-*" oifname "ve-${dns}" ip daddr ${dnsAddress} meta l4proto { tcp, udp } th dport 53 accept'';
+  dnsRule = ''iifname "ve-*" oifname "ve-${dns}" ip daddr ${dnsAddress} tcp dport 853 accept'';
   # Per container, so one can't flood the server the LAN also uses. Far above normal lookups.
   dnsLimitRule = ''iifname "ve-*" oifname "ve-${dns}" ct state new add @dns-rate { ip saddr limit rate over 50/second burst 100 packets } drop'';
   # Answers, and only the ICMP errors DNS and TCP need, not redirects.
@@ -126,13 +126,17 @@ in
     type = lib.types.nullOr lib.types.str;
     default = null;
     example = "technitium";
-    description = "The container every container resolves names through, over plain DNS.";
+    description = "The container every container resolves names through. The others use strict DNS over TLS, at its address with the name dns.<domain> on its certificate.";
   };
 
   options.containers = lib.mkOption {
     type = lib.types.attrsOf (
       lib.types.submodule (
-        { config, ... }:
+        { name, config, ... }:
+        let
+          # The DNS container resolves through its own server, in plain DNS.
+          overTls = dns != null && name != dns;
+        in
         {
           # Not defaults. Without these, the firewalls and guard below don't contain a container.
           config = {
@@ -154,6 +158,16 @@ in
                 nameservers = lib.optional (dns != null) dnsAddress;
                 # The host's resolv.conf points at its own loopback.
                 useHostResolvConf = false;
+              };
+
+              services.resolved = lib.mkIf overTls {
+                enable = true;
+                settings.Resolve = {
+                  DNS = [ "${dnsAddress}#dns.${host.networking.domain}" ];
+                  DNSOverTLS = "yes";
+                  Domains = [ "~." ];
+                  FallbackDNS = [ ];
+                };
               };
 
               system.stateVersion = lib.mkDefault host.system.stateVersion;
