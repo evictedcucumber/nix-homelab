@@ -171,38 +171,40 @@ make.
 
 ### Certificate
 
-`modules/containers/certificate.nix` gets a Let's Encrypt wildcard certificate for
-`*.homelab.zezura.cc` on the host, with `security.acme` and Cloudflare's DNS challenge. Only
-the `_acme-challenge` TXT record is public: no A records are ever created, and the token is
+`modules/containers/certificate.nix` gets two Let's Encrypt certificates on the host, with
+`security.acme` and Cloudflare's DNS challenge: a wildcard for `*.homelab.zezura.cc`, for the
+proxy, and one for `dns.homelab.zezura.cc` alone, for Technitium. So a compromised DNS server
+can misdirect names, but can't pass for the proxied sites. Only the `_acme-challenge` TXT
+records are public: no A records are ever created, and the token is
 the `cloudflare-dns-api-token` [secret](secrets.md#secrets-and-passwords). The host's firewall
 lets only the `acme` user (uid 399, pinned because the module gives it none) open HTTPS
 connections, to public addresses, for the Cloudflare API and Let's Encrypt. It can't reach
 Cloudflare's nameservers on port 53, so lego waits for the record in the host's own resolver
-(`dnsdist`) instead of the authoritative ones. The certificate doesn't cover
-`homelab.zezura.cc` itself, and there is no email for expiry notices.
+(`dnsdist`) instead of the authoritative ones. Neither covers `homelab.zezura.cc` itself, and
+there is no email for expiry notices.
 
 A host that is reinstalled often sets `certificate.staging = true`, as `dcyclops` does. Every
-fresh install asks for a new certificate, and Let's Encrypt allows only 5 a week for the same
+fresh install asks for new certificates, and Let's Encrypt allows only 5 a week for the same
 name. Its [staging service](https://letsencrypt.org/docs/staging-environment/) allows far
 more, but nothing trusts its certificates, so the host's containers trust its two roots
 (`letsencrypt-staging-roots.pem`) for DNS over TLS. Browsers show a warning for that host's
 proxied names.
 
-Each container that uses it has a host unit that hands it over (`certificate-handoff.nix`).
+Each container that uses one has a host unit that hands it over (`certificate-handoff.nix`).
 They run as root with only the rights to reach the container's directory and to give the
 files, mode 0600, to the container's host user. They run at boot and after each renewal, and
 only once Let's Encrypt has issued a certificate: until then the module's self-signed one is
 ignored.
 
-- `technitium-certificate` converts it to a PKCS #12 file with no password, which Technitium
+- `technitium-certificate` converts the `dns.` one to a PKCS #12 file with no password, which Technitium
   needs, and writes it atomically to `/var/lib/container-data/technitium/dns-tls.pfx`.
-- `proxy-certificate` writes `fullchain.pem` and `privkey.pem`, atomically, to `tls/` in
-  `/var/lib/container-data/proxy/`, for [Nginx Proxy Manager](#nginx-proxy-manager).
+- `proxy-certificate` writes the wildcard's `fullchain.pem` and `privkey.pem`, atomically, to
+  `tls/` in `/var/lib/container-data/proxy/`, for [Nginx Proxy Manager](#nginx-proxy-manager).
 
 Check on the host:
 
 ```bash
-sudo systemctl status acme-order-renew-homelab.zezura.cc technitium-certificate proxy-certificate
+sudo systemctl status acme-order-renew-homelab.zezura.cc acme-order-renew-dns.homelab.zezura.cc technitium-certificate proxy-certificate
 ```
 
 ## Nginx Proxy Manager

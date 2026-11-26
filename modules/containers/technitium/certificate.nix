@@ -1,5 +1,5 @@
-# Gives Technitium the certificate as a PKCS #12 file with no password, which it needs for
-# DNS over TLS and HTTPS.
+# Gives Technitium the dns.<domain> certificate as a PKCS #12 file with no password, which it
+# needs for DNS over TLS and HTTPS.
 {
   config,
   lib,
@@ -8,6 +8,7 @@
 }:
 import ../certificate-handoff.nix { inherit config lib pkgs; } {
   container = "technitium";
+  certificate = "dns.${config.networking.domain}";
   description = "Give Technitium the DNS certificate";
   runtimeInputs = [ pkgs.openssl ];
   text =

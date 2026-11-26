@@ -1,5 +1,6 @@
-# The wildcard certificate for the host's domain, which the containers serve TLS with. Issued
-# here through Cloudflare's DNS, so only its _acme-challenge TXT record is ever public, and
+# The certificates the containers serve TLS with: a wildcard for the host's domain, and one for
+# dns.<domain> alone, so the DNS server never holds the key to the other names. Issued here
+# through Cloudflare's DNS, so only their _acme-challenge TXT records are ever public, and
 # handed to each container by its certificate.nix.
 { config, lib, ... }:
 let
@@ -30,8 +31,7 @@ in
 
     security.acme = {
       acceptTerms = true;
-      certs.${domain} = {
-        domain = "*.${domain}";
+      defaults = {
         dnsProvider = "cloudflare";
         credentialFiles.CF_DNS_API_TOKEN_FILE = config.sops.secrets.${token}.path;
         # The host can't reach Cloudflare's nameservers on port 53, so lego waits for the record
@@ -40,6 +40,10 @@ in
         dnsRecursivePropagationCheck = true;
         dnsResolver = "127.0.0.1:5300";
         server = lib.mkIf staging "https://acme-staging-v02.api.letsencrypt.org/directory";
+      };
+      certs = {
+        ${domain}.domain = "*.${domain}";
+        "dns.${domain}" = { };
       };
     };
 

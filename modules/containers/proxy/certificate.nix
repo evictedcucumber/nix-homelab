@@ -1,5 +1,5 @@
-# Gives Nginx Proxy Manager the certificate as PEM files in `tls`, which it uploads as a custom
-# certificate, because the container can't reach Let's Encrypt itself.
+# Gives Nginx Proxy Manager the wildcard certificate as PEM files in `tls`, which it uploads as
+# a custom certificate, because the container can't reach Let's Encrypt itself.
 {
   config,
   lib,
@@ -8,6 +8,7 @@
 }:
 import ../certificate-handoff.nix { inherit config lib pkgs; } {
   container = "proxy";
+  certificate = config.networking.domain;
   description = "Give Nginx Proxy Manager the certificate";
   runtimeInputs = [ ];
   text =

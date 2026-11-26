@@ -1,4 +1,4 @@
-# A host unit that gives a container the certificate: `text` copies files into the container's
+# A host unit that gives a container a certificate from certificate.nix: `text` copies files into the container's
 # data directory with `place`, which leaves them owned by the container's host user. It runs at
 # boot and after each renewal, and only once Let's Encrypt has issued one.
 {
@@ -8,13 +8,14 @@
 }:
 {
   container,
+  # The name in security.acme.certs.
+  certificate,
   description,
   runtimeInputs,
   text,
 }:
 let
-  domain = config.networking.domain;
-  certDir = config.security.acme.certs.${domain}.directory;
+  certDir = config.security.acme.certs.${certificate}.directory;
   hostDir = import ./framework/host-dir.nix container;
   name = "${container}-certificate";
   script = pkgs.writeShellApplication {
@@ -43,7 +44,7 @@ let
 in
 {
   # A restart, not a reload, so a unit that failed earlier runs again too.
-  security.acme.certs.${domain}.postRun = "systemctl --no-block restart ${name}.service";
+  security.acme.certs.${certificate}.postRun = "systemctl --no-block restart ${name}.service";
 
   systemd.services.${name} = {
     inherit description;
