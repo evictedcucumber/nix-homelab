@@ -91,7 +91,8 @@ just vm create dev
 
 Open `[nix] dev` in Hyper-V Manager. It installs itself, reboots, and logs in as `root`,
 which has no password. It's at `172.16.1.254`, and uses Technitium on `172.16.1.100` for DNS, so
-name lookups fail unless `dcyclops` is running. It has no SSH and isn't managed by
+name lookups fail unless `dcyclops` is running. Firefox trusts the Let's Encrypt staging roots
+while `dcyclops` uses [staging](containers.md#certificate). It has no SSH and isn't managed by
 `just deploy`.
 
 Add a tool for the current shell with `nix shell nixpkgs#<package>`. Packages download

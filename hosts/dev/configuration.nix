@@ -1,6 +1,11 @@
 # Throwaway desktop for testing services on dcyclops's network. Root logs in by itself and
 # has no password, so this must never be deployed anywhere it can be reached.
-{ dcyclops, pkgs, ... }:
+{
+  dcyclops,
+  lib,
+  pkgs,
+  ...
+}:
 {
   imports = [
     ../../modules/nixos/hyperv.nix
@@ -47,13 +52,18 @@
     displayManager.startx.enable = true;
   };
 
-  # DNS over HTTPS would bypass Technitium.
   programs.firefox = {
     enable = true;
+    # DNS over HTTPS would bypass Technitium.
     policies.DNSOverHTTPS = {
       Enabled = false;
       Locked = true;
     };
+    # So dcyclops's proxied sites open without a warning. Firefox has its own store, and takes
+    # one certificate per file.
+    policies.Certificates.Install = lib.optionals dcyclops.certificate.staging (
+      map (root: "${root}") (import ../../modules/letsencrypt-staging-roots)
+    );
   };
 
   environment.systemPackages = [

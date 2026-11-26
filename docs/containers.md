@@ -187,8 +187,8 @@ A host that is reinstalled often sets `certificate.staging = true`, as `dcyclops
 fresh install asks for new certificates, and Let's Encrypt allows only 5 a week for the same
 name. Its [staging service](https://letsencrypt.org/docs/staging-environment/) allows far
 more, but nothing trusts its certificates, so the host's containers trust its two roots
-(`letsencrypt-staging-roots.pem`) for DNS over TLS. Browsers show a warning for that host's
-proxied names.
+(`modules/letsencrypt-staging-roots/`) for DNS over TLS, and so does Firefox on the
+[dev desktop](vms.md#the-dev-desktop). Other browsers show a warning for that host's names.
 
 Each container that uses one has a host unit that hands it over (`certificate-handoff.nix`).
 They run as root with only the rights to reach the container's directory and to give the
