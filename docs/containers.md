@@ -181,10 +181,11 @@ Cloudflare's nameservers on port 53, so lego waits for the record in the host's 
 (`dnsdist`) instead of the authoritative ones. The certificate doesn't cover
 `homelab.zezura.cc` itself, and there is no email for expiry notices.
 
-Each container that uses it has a host unit that hands it over, as the container's own host
-user, which owns the files with mode 0600 (`certificate-handoff.nix`). They run at boot and
-after each renewal, and only once Let's Encrypt has issued a certificate: until then the
-module's self-signed one is ignored.
+Each container that uses it has a host unit that hands it over (`certificate-handoff.nix`).
+They run as root with only the rights to reach the container's directory and to give the
+files, mode 0600, to the container's host user. They run at boot and after each renewal, and
+only once Let's Encrypt has issued a certificate: until then the module's self-signed one is
+ignored.
 
 - `technitium-certificate` converts it to a PKCS #12 file with no password, which Technitium
   needs, and writes it atomically to `/var/lib/container-data/technitium/dns-tls.pfx`.
@@ -228,7 +229,7 @@ Both are HTTPS on port 443 with the host's wildcard certificate, which the unit 
 as a custom certificate named `*.homelab.zezura.cc`, reusing it on every run. Port 80
 redirects to it. Until the host has handed the certificate over, they stay plain HTTP on
 port 80, and the unit applies the rest. `nginx-proxy-manager-certificate` runs the unit
-again when a renewal changes `fullchain.pem`. The default site is `444`, so a request for
+again when the host writes to `tls/`. The default site is `444`, so a request for
 any other name gets no reply. Proxy hosts made in the web interface are left alone, but
 one for either name above is overwritten. The unit needs the secret to be the current
 admin password, like Technitium's, and stops without retrying when the login is rejected.
