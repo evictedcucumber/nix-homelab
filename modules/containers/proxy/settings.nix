@@ -3,6 +3,7 @@
   config,
   lib,
   pkgs,
+  dataDir,
   ...
 }:
 let
@@ -12,7 +13,11 @@ let
   email = "lifepod@${config.networking.domain}";
   domain = config.networking.domain;
 
-  # Plain HTTP on port 80, with no certificate. Others made in the web interface are left alone.
+  # The certificate the host hands over, which the proxy hosts use once it is there.
+  certificateDir = "${dataDir}/tls";
+  certificateName = "*.${domain}";
+
+  # Others made in the web interface are left alone.
   proxyHosts = {
     "technitium.${domain}" = {
       scheme = "https";
@@ -56,14 +61,11 @@ let
       fi
 
       # The token goes in over stdin too. Prints the reply, and exits unless the status is 2xx.
-      call() {
-        local method=$1 path=$2 body=''${3-}
-        local args=(-X "$method" -H @- -w '\n%{http_code}')
-        if [ -n "$body" ]; then
-          args+=(-H 'Content-Type: application/json' --data-binary "$body")
-        fi
+      send() {
+        local method=$1 path=$2
+        shift 2
         local reply status
-        reply=$(printf 'Authorization: Bearer %s\n' "$token" | request "''${args[@]}" "$api/$path")
+        reply=$(printf 'Authorization: Bearer %s\n' "$token" | request -X "$method" -H @- -w '\n%{http_code}' "$@" "$api/$path")
         status=''${reply##*$'\n'}
         reply=''${reply%$'\n'*}
         if [[ $status != 2* ]]; then
@@ -72,16 +74,41 @@ let
         fi
         printf '%s\n' "$reply"
       }
+      call() {
+        local method=$1 path=$2 body=''${3-}
+        if [ -n "$body" ]; then
+          send "$method" "$path" -H 'Content-Type: application/json' --data-binary "$body"
+        else
+          send "$method" "$path"
+        fi
+      }
 
       call PUT settings/default-site '{"value":"444","meta":{}}' > /dev/null
       echo "Set the default site to 444."
+
+      # Uploads the certificate again on every run, so a renewal reaches the one it made, which
+      # has the fixed name. Until the host has handed one over, the proxy hosts stay on HTTP.
+      certificate_id=0
+      if [ -e ${certificateDir}/fullchain.pem ] && [ -e ${certificateDir}/privkey.pem ]; then
+        certificate_id=$(call GET nginx/certificates | jq -r --arg name ${lib.escapeShellArg certificateName} 'map(select(.provider == "other" and .nice_name == $name)) | .[0].id // empty')
+        if [ -z "$certificate_id" ]; then
+          certificate_id=$(call POST nginx/certificates "$(jq -nc --arg name ${lib.escapeShellArg certificateName} '{provider: "other", nice_name: $name}')" | jq -r .id)
+          echo "Created the certificate $certificate_id."
+        fi
+        # The reply echoes the files, so it goes nowhere.
+        send POST "nginx/certificates/$certificate_id/upload" \
+          -F certificate=@${certificateDir}/fullchain.pem -F certificate_key=@${certificateDir}/privkey.pem > /dev/null
+        echo "Uploaded the certificate to $certificate_id."
+      else
+        echo "No certificate from the host yet."
+      fi
 
       hosts=$(call GET nginx/proxy-hosts)
       # Creates the proxy host for a name, or updates the one that already has it.
       apply_host() {
         local name=$1 scheme=$2 host=$3 port=$4 body id
-        body=$(jq -nc --arg name "$name" --arg scheme "$scheme" --arg host "$host" --argjson port "$port" \
-          '{domain_names: [$name], forward_scheme: $scheme, forward_host: $host, forward_port: $port, certificate_id: 0, ssl_forced: false, enabled: true}')
+        body=$(jq -nc --arg name "$name" --arg scheme "$scheme" --arg host "$host" --argjson port "$port" --argjson certificate "$certificate_id" \
+          '{domain_names: [$name], forward_scheme: $scheme, forward_host: $host, forward_port: $port, certificate_id: $certificate, ssl_forced: ($certificate > 0), http2_support: ($certificate > 0), enabled: true}')
         id=$(jq -r --arg name "$name" 'map(select(.domain_names | index($name))) | .[0].id // empty' <<< "$hosts")
         if [ -n "$id" ]; then
           call PUT "nginx/proxy-hosts/$id" "$body" > /dev/null
@@ -110,6 +137,20 @@ in
 {
   # Only the dashboard, which technitium.<domain> forwards to.
   containerFirewall.extraOutputRules = "ip daddr 10.233.0.2 tcp dport 53443 accept";
+
+  # Applies the settings again when a renewal changes the certificate. The settings unit stays
+  # active, so a service restarts it.
+  systemd.paths.nginx-proxy-manager-certificate = {
+    wantedBy = [ "multi-user.target" ];
+    pathConfig.PathChanged = "${certificateDir}/fullchain.pem";
+  };
+  systemd.services.nginx-proxy-manager-certificate = {
+    description = "Apply the Nginx Proxy Manager settings again for a new certificate";
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "${config.systemd.package}/bin/systemctl restart nginx-proxy-manager-settings.service";
+    };
+  };
 
   systemd.services.nginx-proxy-manager-settings = {
     description = "Apply the Nginx Proxy Manager settings";

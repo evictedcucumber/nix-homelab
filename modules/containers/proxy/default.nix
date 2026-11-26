@@ -3,14 +3,18 @@
 { config, my-nixpkgs, ... }:
 let
   credential = "nginx-proxy-manager-admin-password";
+  dataDir = "/var/lib/nginx-proxy-manager";
 in
 {
-  imports = [ ../framework ];
+  imports = [
+    ../framework
+    ./certificate.nix
+  ];
 
   containers.proxy = {
     localAddress = "10.233.0.3";
     uid = 3001;
-    dataDir = "/var/lib/nginx-proxy-manager";
+    inherit dataDir;
     credentials = [ credential ];
     lan.hostNumber = 101;
     lan.ports = [
@@ -18,6 +22,8 @@ in
       { port = 81; }
       { port = 443; }
     ];
+
+    specialArgs = { inherit dataDir; };
 
     config = {
       imports = [

@@ -129,7 +129,7 @@ kdig +tls-host=dns.homelab.zezura.cc @172.16.0.100 +tls example.com
 
 The DNS ports are open to every private range by design. A client that checks the
 certificate has to connect by the name `dns.homelab.zezura.cc`, not the IP. The web
-interface isn't on the LAN address: use `http://technitium.homelab.zezura.cc`, through the
+interface isn't on the LAN address: use `https://technitium.homelab.zezura.cc`, through the
 proxy, from a client that uses Technitium for DNS. Log in as `lifepod`. The server creates its user as `admin`, and the
 settings unit renames it on the first start. The password is `technitium-admin-password` in
 `secrets/<host>.yaml`, and the server only reads it on its first start. It won't start if
@@ -171,7 +171,7 @@ make.
 
 ### Certificate
 
-`modules/containers/technitium/certificate.nix` gets a Let's Encrypt wildcard certificate for
+`modules/containers/certificate.nix` gets a Let's Encrypt wildcard certificate for
 `*.homelab.zezura.cc` on the host, with `security.acme` and Cloudflare's DNS challenge. Only
 the `_acme-challenge` TXT record is public: no A records are ever created, and the token is
 the `cloudflare-dns-api-token` [secret](secrets.md#secrets-and-passwords). The host's firewall
@@ -181,14 +181,20 @@ Cloudflare's nameservers on port 53, so lego waits for the record in the host's 
 (`dnsdist`) instead of the authoritative ones. The certificate doesn't cover
 `homelab.zezura.cc` itself, and there is no email for expiry notices.
 
-`technitium-dns-certificate` converts it to a PKCS #12 file with no password, which
-Technitium needs, and writes it atomically to `/var/lib/container-data/technitium/dns-tls.pfx`,
-owned by the container's host user with mode 0600. It runs at boot and after each renewal, and
-only once Let's Encrypt has issued a certificate: until then the module's self-signed one is
-ignored. Check on the host:
+Each container that uses it has a host unit that hands it over, as the container's own host
+user, which owns the files with mode 0600 (`certificate-handoff.nix`). They run at boot and
+after each renewal, and only once Let's Encrypt has issued a certificate: until then the
+module's self-signed one is ignored.
+
+- `technitium-certificate` converts it to a PKCS #12 file with no password, which Technitium
+  needs, and writes it atomically to `/var/lib/container-data/technitium/dns-tls.pfx`.
+- `proxy-certificate` writes `fullchain.pem` and `privkey.pem`, atomically, to `tls/` in
+  `/var/lib/container-data/proxy/`, for [Nginx Proxy Manager](#nginx-proxy-manager).
+
+Check on the host:
 
 ```bash
-sudo systemctl status acme-order-renew-homelab.zezura.cc technitium-dns-certificate
+sudo systemctl status acme-order-renew-homelab.zezura.cc technitium-certificate proxy-certificate
 ```
 
 ## Nginx Proxy Manager
@@ -199,7 +205,7 @@ nixpkgs, left at its defaults apart from the first admin login.
 
 | Service | Port |
 | --- | --- |
-| Proxy hosts | 80 and 443 |
+| Proxy hosts | 80 and 443, the latter with the [certificate](#certificate) |
 | Admin web interface | 81, plain HTTP |
 
 The admin interface is at `http://172.16.0.101:81/` on tcyclops. Log in as
@@ -218,17 +224,21 @@ On a client that uses Technitium for DNS it is also at `http://nginx.homelab.zez
 | `technitium.homelab.zezura.cc` | `https://10.233.0.2:53443`, Technitium's web interface, which the proxy container's firewall and Technitium's `allowFrom` open |
 | `nginx.homelab.zezura.cc` | `http://127.0.0.1:81`, the admin interface |
 
-Both are plain HTTP on port 80, with no certificate. The default site is `444`, so a request
-for any other name gets no reply. Proxy hosts made in the web interface are left alone, but
+Both are HTTPS on port 443 with the host's wildcard certificate, which the unit uploads
+as a custom certificate named `*.homelab.zezura.cc`, reusing it on every run. Port 80
+redirects to it. Until the host has handed the certificate over, they stay plain HTTP on
+port 80, and the unit applies the rest. `nginx-proxy-manager-certificate` runs the unit
+again when a renewal changes `fullchain.pem`. The default site is `444`, so a request for
+any other name gets no reply. Proxy hosts made in the web interface are left alone, but
 one for either name above is overwritten. The unit needs the secret to be the current
 admin password, like Technitium's, and stops without retrying when the login is rejected.
 
 Check the logs from the host:
 
 ```bash
-sudo nixos-container run proxy -- journalctl -u nginx-proxy-manager -u nginx-proxy-manager-nginx -u nginx-proxy-manager-prepare -u nginx-proxy-manager-settings
+sudo nixos-container run proxy -- journalctl -u nginx-proxy-manager -u nginx-proxy-manager-nginx -u nginx-proxy-manager-prepare -u nginx-proxy-manager-settings -u nginx-proxy-manager-certificate
 ```
 
 Its only outbound rules are TCP 53443 to Technitium, plus DNS, so it can't reach the
-internet: no Let's Encrypt certificates. It resolves names through Technitium. Allow outbound connections as in
-[Adding a container](#adding-a-container).
+internet, so it can't get its own Let's Encrypt certificates. It resolves names through
+Technitium. Allow outbound connections as in [Adding a container](#adding-a-container).

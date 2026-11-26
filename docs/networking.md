@@ -53,8 +53,8 @@ Technitium also answers for names under `homelab.zezura.cc`: the host's own name
 address, `dns.` is Technitium's (its DNS over TLS and HTTPS name), and `proxy.`,
 `technitium.` and `nginx.` are Nginx Proxy Manager's. Each host's Technitium knows only its
 own host's names. The last two are proxied to the Technitium and Nginx Proxy Manager web
-interfaces, over plain HTTP on port 80. Only clients that use Technitium for DNS can resolve
-them.
+interfaces, over HTTPS with the same certificate. Only clients that use Technitium for DNS
+can resolve them.
 
 Technitium answers on its address at 53 (plain), 853 (DNS over TLS) and 443 (DNS over HTTPS,
 at `https://dns.homelab.zezura.cc/dns-query`). The two encrypted ones use a Let's Encrypt

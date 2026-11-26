@@ -7,7 +7,7 @@ let
   dataDir = "/var/lib/technitium-dns-server";
   # Cloudflare's, without the host's Quad9 fallback.
   upstreams = lib.filter (u: u.name == "one.one.one.one") (import ../../nixos/dns-upstreams.nix);
-  nonPublic = lib.concatStringsSep ", " (import ./non-public.nix);
+  nonPublic = lib.concatStringsSep ", " (import ../non-public.nix);
   addresses =
     lib.mapAttrs (_: name: config.containers.${name}.lan.address) {
       dns = "technitium";
