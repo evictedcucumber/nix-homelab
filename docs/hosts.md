@@ -78,7 +78,8 @@ allowed users and the password-hash check all use. A new user also needs an acco
 `modules/nixos/common.nix` and a `home/<user>.nix`.
 
 `modules/nixos/firewall.nix` drops everything in, out and forwarded except inbound SSH
-and outbound NTP, NTS and DNS over TLS, plus their replies. Hosts can't start any other
+and outbound NTP, NTS and DNS over TLS, plus their replies, and the HTTPS the certificate
+issuing needs (see [Certificate](containers.md#certificate)). Hosts can't start any other
 outbound connection, so everything reaches them by `just deploy` from the control node. IPv6 is off,
 and hosts don't answer ping. A host can also connect to its own [containers](containers.md#containers),
 and forwards inbound DNS and web traffic for its extra addresses to

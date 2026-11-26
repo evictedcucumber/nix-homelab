@@ -1,7 +1,7 @@
 # Default deny in, out and forward. Only inbound SSH, which the openssh module opens, and
 # outbound NTP, NTS key exchange and DNS over TLS are allowed. Deploys are pushed from the
 # control node over SSH. The host can also connect to its containers, whose own firewalls
-# decide.
+# decide. A module adds more with hostFirewall.extraOutputRules.
 { config, lib, ... }:
 let
   # A number, because the build checks the rules where the user doesn't exist.
@@ -9,7 +9,14 @@ let
   dnsServers = map (u: u.address) (import ./dns-upstreams.nix);
 in
 {
-  networking = {
+  options.hostFirewall.extraOutputRules = lib.mkOption {
+    type = lib.types.lines;
+    default = "";
+    example = "meta skuid 1000 tcp dport 443 accept";
+    description = "nftables rules for the host's own outbound connections. Match users by number.";
+  };
+
+  config.networking = {
     # The firewall always accepts ICMPv6 and DHCPv6, and IPv6 can't work without outbound NDP.
     enableIPv6 = false;
 
@@ -27,6 +34,7 @@ in
             meta skuid ${chrony} udp dport 123 accept
             meta skuid ${chrony} tcp dport 4460 accept
             ip daddr { ${lib.concatStringsSep ", " dnsServers} } tcp dport 853 accept
+            ${config.hostFirewall.extraOutputRules}
           }
         '';
       };

@@ -1,0 +1,12 @@
+# Never reachable over HTTPS, so it can't reach the LAN or the host. Shared by the container's
+# blocklist downloads and the host's certificate issuing.
+[
+  "0.0.0.0/8"
+  "10.0.0.0/8"
+  "100.64.0.0/10"
+  "127.0.0.0/8"
+  "169.254.0.0/16"
+  "172.16.0.0/12"
+  "192.168.0.0/16"
+  "224.0.0.0/3"
+]

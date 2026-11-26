@@ -5,17 +5,7 @@
 let
   # Cloudflare's, without the host's Quad9 fallback.
   upstreams = lib.filter (u: u.name == "one.one.one.one") (import ../../nixos/dns-upstreams.nix);
-  # Never reachable for the blocklist downloads, so HTTPS can't reach the LAN or the host.
-  nonPublic = lib.concatStringsSep ", " [
-    "0.0.0.0/8"
-    "10.0.0.0/8"
-    "100.64.0.0/10"
-    "127.0.0.0/8"
-    "169.254.0.0/16"
-    "172.16.0.0/12"
-    "192.168.0.0/16"
-    "224.0.0.0/3"
-  ];
+  nonPublic = lib.concatStringsSep ", " (import ./non-public.nix);
   addresses =
     lib.mapAttrs (_: name: config.containers.${name}.lan.address) {
       dns = "technitium";
@@ -34,7 +24,10 @@ let
   records = lib.filterAttrs (_: address: address != null) addresses;
 in
 {
-  imports = [ ../framework ];
+  imports = [
+    ../framework
+    ./certificate.nix
+  ];
 
   containerDns = "technitium";
 

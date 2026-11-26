@@ -7,6 +7,7 @@ Nothing secret is in the Nix store as plaintext, and no password is set by hand.
 | `captain` and `riley` login passwords | `users/<name>.hash`, yescrypt, in git | `hashedPassword` in `modules/nixos/common.nix` |
 | Technitium admin password | `secrets/<host>.yaml`, encrypted with sops | sops-nix decrypts it on the host, and a systemd credential carries it into its [container](containers.md#containers) |
 | Nginx Proxy Manager admin password | `secrets/<host>.yaml`, encrypted with sops | As for Technitium, into the [`proxy` container](containers.md#nginx-proxy-manager) |
+| Cloudflare API token | `secrets/<host>.yaml`, encrypted with sops | sops-nix decrypts it on the host, and the [certificate](containers.md#certificate) issuing loads it |
 
 **Keys.** Each host decrypts with its own age key, kept on the host in
 `/var/lib/sops-nix/key.txt`, so a reinstall doesn't change `.sops.yaml` or the secrets
@@ -27,6 +28,19 @@ sops so that a fresh install can log in before it has its host key.
 `sops`. Technitium's and Nginx Proxy Manager's passwords are set on their first start only, so
 changing them needs the [rotation order](manual-setup.md#service-passwords). No decrypted file belongs in the repo,
 and `.gitignore` blocks the usual names (`*.dec`, `*.decrypted`, `keys.txt`).
+
+**Cloudflare API token.** The key is `cloudflare-dns-api-token`, the bare token on one line,
+which `just secrets-init` doesn't ask for: add it with `sops secrets/<host>.yaml` before
+deploying, or the deploy fails. It lets the host answer Let's Encrypt's DNS challenge for
+`homelab.zezura.cc`, which is the only DNS record it ever creates. In the Cloudflare
+dashboard, go to My Profile, API Tokens, Create Token, Create Custom Token, and give it:
+
+- Permissions: Zone, Zone, Read and Zone, DNS, Edit. Edit alone isn't enough, because the
+  client reads the zone's ID first.
+- Zone Resources: Include, Specific zone, `zezura.cc`.
+
+The same token can go in both hosts' files. To rotate it, roll the token in the dashboard,
+change the value with sops and deploy.
 
 **New host key.** `just secrets-keygen <host>` sets the recipient marked `# host` in
 `.sops.yaml`, keeping every other recipient such as a second admin key, and re-encrypts

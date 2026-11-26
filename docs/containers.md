@@ -156,6 +156,28 @@ web interface is lost.
 There is no query-log page, because it needs an app download, which the container can't
 make.
 
+### Certificate
+
+`modules/containers/technitium/certificate.nix` gets a Let's Encrypt wildcard certificate for
+`*.homelab.zezura.cc` on the host, with `security.acme` and Cloudflare's DNS challenge. Only
+the `_acme-challenge` TXT record is public: no A records are ever created, and the token is
+the `cloudflare-dns-api-token` [secret](secrets.md#secrets-and-passwords). The host's firewall
+lets only the `acme` user (uid 399, pinned because the module gives it none) open HTTPS
+connections, to public addresses, for the Cloudflare API and Let's Encrypt. It can't reach
+Cloudflare's nameservers on port 53, so lego waits for the record in the host's own resolver
+(`dnsdist`) instead of the authoritative ones. The certificate doesn't cover
+`homelab.zezura.cc` itself, and there is no email for expiry notices.
+
+`technitium-dns-certificate` converts it to a PKCS #12 file with no password, which
+Technitium needs, and writes it atomically to `/var/lib/container-data/technitium/dns-tls.pfx`,
+owned by the container's host user with mode 0600. It runs at boot and after each renewal, and
+only once Let's Encrypt has issued a certificate: until then the module's self-signed one is
+ignored. Check on the host:
+
+```bash
+sudo systemctl status acme-order-renew-homelab.zezura.cc technitium-dns-certificate
+```
+
 ## Nginx Proxy Manager
 
 `modules/containers/proxy/` runs Nginx Proxy Manager on every host, in a container named
