@@ -1,6 +1,6 @@
-# A host unit that gives a container the certificate: `text` writes files into the container's
-# data directory, as the container's own host user, which owns them. It runs at boot and after
-# each renewal, and only once Let's Encrypt has issued one.
+# A host unit that gives a container the certificate: `text` copies files into the container's
+# data directory with `place`, which leaves them owned by the container's host user. It runs at
+# boot and after each renewal, and only once Let's Encrypt has issued one.
 {
   config,
   lib,
@@ -18,13 +18,24 @@ let
   hostDir = import ./framework/host-dir.nix container;
   name = "${container}-certificate";
   script = pkgs.writeShellApplication {
-    inherit name runtimeInputs;
+    inherit name;
+    runtimeInputs = [ pkgs.coreutils ] ++ runtimeInputs;
     text = ''
       # Until then the module only has a self-signed certificate.
       if [ ! -e ${certDir}/acme-success ]; then
         echo "No issued certificate yet."
         exit 0
       fi
+
+      # Copies a file to the container, staged in the same file system so the rename is atomic.
+      tmp=
+      trap '[[ -z $tmp ]] || rm -f -- "$tmp"' EXIT
+      place() {
+        tmp=$(mktemp ${hostDir}/.certificate.XXXXXX)
+        install -o ${container} -g ${container} -m 0600 -- "$1" "$tmp"
+        mv -- "$tmp" "$2"
+        tmp=
+      }
 
       ${text { inherit certDir hostDir; }}
     '';
@@ -44,22 +55,21 @@ in
       Type = "oneshot";
       RemainAfterExit = true;
       ExecStart = lib.getExe script;
-      # The container's own user on the host, which owns the files. The acme group can read
-      # the key.
-      User = container;
-      Group = container;
-      SupplementaryGroups = "acme";
+      # Root, as only root can enter the data directories, with just the rights to reach the
+      # container's directory and hand it the files.
+      CapabilityBoundingSet = [
+        "CAP_DAC_OVERRIDE"
+        "CAP_CHOWN"
+      ];
       UMask = "0077";
       NoNewPrivileges = true;
       ProtectSystem = "strict";
-      ReadWritePaths = hostDir;
+      ReadWritePaths = "-${hostDir}";
       ProtectHome = true;
       PrivateTmp = true;
       PrivateDevices = true;
       PrivateNetwork = true;
       RestrictAddressFamilies = "AF_UNIX";
-      CapabilityBoundingSet = "";
-      AmbientCapabilities = "";
       LockPersonality = true;
       RestrictNamespaces = true;
       RestrictRealtime = true;

@@ -9,18 +9,15 @@
 import ../certificate-handoff.nix { inherit config lib pkgs; } {
   container = "technitium";
   description = "Give Technitium the DNS certificate";
-  runtimeInputs = [
-    pkgs.coreutils
-    pkgs.openssl
-  ];
+  runtimeInputs = [ pkgs.openssl ];
   text =
     { certDir, hostDir }:
     ''
-      # In the same directory, so the rename is atomic and Technitium never reads half a file.
-      tmp=$(mktemp ${hostDir}/.dns-tls.XXXXXX)
-      trap 'rm -f -- "$tmp"' EXIT
-      openssl pkcs12 -export -inkey ${certDir}/key.pem -in ${certDir}/fullchain.pem -passout pass: -out "$tmp"
-      mv -- "$tmp" ${hostDir}/dns-tls.pfx
+      # In the unit's private /tmp.
+      pfx=$(mktemp)
+      openssl pkcs12 -export -inkey ${certDir}/key.pem -in ${certDir}/fullchain.pem -passout pass: -out "$pfx"
+      place "$pfx" ${hostDir}/dns-tls.pfx
+      rm -- "$pfx"
       echo "Wrote ${hostDir}/dns-tls.pfx."
     '';
 }
