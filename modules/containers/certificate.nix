@@ -14,12 +14,13 @@ in
 {
   options.certificate.staging = lib.mkEnableOption "Let's Encrypt's staging service, for a host that is reinstalled often. Its limits are far higher, but only this host's containers trust its certificates";
 
-  # The containers check the certificate in DNS over TLS. Both roots, from
-  # https://letsencrypt.org/docs/staging-environment/.
+  # The containers check the certificate in DNS over TLS.
   options.containers = lib.mkOption {
     type = lib.types.attrsOf (
       lib.types.submodule {
-        config.config.security.pki.certificateFiles = lib.optional staging ./letsencrypt-staging-roots.pem;
+        config.config.security.pki.certificateFiles = lib.optionals staging (
+          import ../letsencrypt-staging-roots
+        );
       }
     );
   };
