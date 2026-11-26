@@ -2,34 +2,32 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-    Creates or updates the NixOS tcyclops (test), dcyclops (dev) or dev (desktop)
+    Creates or updates the NixOS dcyclops (dev) or dev (desktop)
     Hyper-V VM idempotently, or destroys an ephemeral one.
 
 .DESCRIPTION
     Manages Generation 2 Hyper-V VMs running NixOS, selected with -VM. They are
-    separate from the Debian tcyclops and dcyclops VMs, which have different
+    separate from the Debian VMs in the homelab repo, which have different
     Hyper-V names, switches and subnets. Build the ISO with `just iso <vm> [dir]`.
 
-    Each VM gets its own internal virtual switch and subnet; the host holds
-    the .1 address of each subnet as the guest gateway:
+    Each VM uses an internal virtual switch and subnet (VMs may share one); the
+    host holds the .1 address of each subnet as the guest gateway:
 
       VM        Switch          Host/gateway IP   Subnet
-      tcyclops  NixHomelab      172.16.0.1        172.16.0.0/24
       dcyclops  NixHomelabDev   172.16.1.1        172.16.1.0/24
       dev       NixHomelabDev   172.16.1.1        172.16.1.0/24
 
-    Both subnets use this lab's own NAT, "NixHomelabNAT", with prefix
+    Every subnet uses this lab's own NAT, "NixHomelabNAT", with prefix
     172.16.0.0/16, which this script creates if it is missing. It never changes
     or removes a NAT, and stops if an existing one conflicts with that prefix.
     Microsoft supports only one NAT per host, so it warns if another one exists,
     such as the Debian lab's "HomelabNAT".
 
-      tcyclops  Permanent test VM. Created once and reconciled on re-runs.
       dcyclops  Ephemeral dev VM. Brought up, used, brought down, and rebuilt
                 from scratch with -Rebuild (e.g. -VM dcyclops -Rebuild -Start).
       dev       Ephemeral desktop VM for testing services on dcyclops's network.
 
-    tcyclops and dcyclops get a 512 GB system disk and two 8 TB data disks,
+    dcyclops gets a 512 GB system disk and two 8 TB data disks,
     which the guest mirrors, and dev a 16 GB disk. All are dynamic VHDX, so
     each file on E: only grows with the data the guest writes. Data disks
     missing from an existing VM are added, but an existing system disk is never
@@ -59,20 +57,20 @@
     finish, the ISO stays attached and the script warns. Without -Start the ISO
     stays attached until you detach it by hand after the install.
 
-    -Rebuild (dcyclops and dev only) turns the VM off, removes it together with
+    -Rebuild (Ephemeral VMs only) turns the VM off, removes it together with
     its checkpoints and its VHD directory, then creates it again from scratch
     with the ISO attached and a fresh "pre-os-install" checkpoint. It is
-    refused for tcyclops; use -Reinstall there.
+    refused for VMs with Ephemeral = $false; use -Reinstall there.
 
-    -Destroy (dcyclops and dev only) does the same removal and stops there. It
+    -Destroy (Ephemeral VMs only) does the same removal and stops there. It
     leaves the switch and NAT, which other VMs share.
 
     -Compact shuts the VM down, compacts each attached VHDX so it gives back
     the space the guest has trimmed, and starts the VM again if it was running.
 
 .PARAMETER VM
-    Which VM to manage: tcyclops (permanent test VM), dcyclops (ephemeral dev
-    VM) or dev (ephemeral desktop VM). Per-VM name and sizing live in the
+    Which VM to manage: dcyclops (ephemeral dev VM) or dev
+    (ephemeral desktop VM). Per-VM name and sizing live in the
     Desired Configuration section.
 
 .PARAMETER IsoPath
@@ -111,11 +109,6 @@
     After an install, also waits for it, detaches the ISO and restarts the VM.
 
 .EXAMPLE
-    .\create-nix-vm.ps1 -VM tcyclops -IsoPath E:\isos\tcyclops-nix-auto.iso
-
-    First create of the permanent test VM (or reconcile an existing one).
-
-.EXAMPLE
     .\create-nix-vm.ps1 -VM dcyclops -IsoPath E:\isos\dcyclops-nix-auto.iso -Rebuild -Start
 
     Throw away dcyclops (if present), recreate it from scratch, and boot it
@@ -127,9 +120,9 @@
     Remove the desktop VM and everything stored for it.
 
 .EXAMPLE
-    .\create-nix-vm.ps1 -VM tcyclops -Compact
+    .\create-nix-vm.ps1 -VM dcyclops -Compact
 
-    Shrink the test VM's disk files after trimming in the guest.
+    Shrink dcyclops's disk files after trimming in the guest.
 
 .NOTES
     Run in an elevated PowerShell 7 session (Administrator).
@@ -138,7 +131,7 @@
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('tcyclops', 'dcyclops', 'dev')]
+    [ValidateSet('dcyclops', 'dev')]
     [string]$VM,
 
     [string]$IsoPath,
@@ -170,18 +163,6 @@ if ($actions.Count -gt 1)
 
 # Per-VM settings. Ephemeral VMs may be destroyed and recreated with -Rebuild.
 $VMConfigs = @{
-    tcyclops = @{
-        Name          = "[nix] tcyclops.homelab.zezura.cc"
-        MemoryStartup = 8GB
-        CPUCount      = 2
-        VHDSize       = 512GB
-        DataVHDSize   = 8TB
-        DataVHDCount  = 2
-        Ephemeral     = $false
-        SwitchName    = "NixHomelab"
-        HostIPAddress = "172.16.0.1"
-        Subnet        = "172.16.0.0/24"
-    }
     dcyclops = @{
         Name          = "[nix] dcyclops.homelab.zezura.cc"
         MemoryStartup = 8GB
@@ -250,11 +231,11 @@ $HostIPAddress = $VMConfig.HostIPAddress
 $Subnet = $VMConfig.Subnet
 $PrefixLength = [int]($Subnet -split "/")[1]
 
-# Both switches share this lab's own NAT. Its 172.16.0.0/16 prefix contains
-# 172.16.0.0/24 (tcyclops) and 172.16.1.0/24 (dcyclops).
+# Every switch shares this lab's own NAT. Its 172.16.0.0/16 prefix contains
+# each VM's /24 subnet.
 $NatName = "NixHomelabNAT"
 $NatPrefix = "172.16.0.0/16"
-$LabAdapterAliases = @("vEthernet (NixHomelab)", "vEthernet (NixHomelabDev)")
+$LabAdapterAliases = @("vEthernet (NixHomelabDev)")
 
 $VMPath = "E:\Hyper-V VMs"
 $VMRoot = [System.IO.Path]::GetFullPath((Join-Path $VMPath $StorageName))

@@ -66,7 +66,7 @@ iso host out=iso_dir:
     nix build .#{{ host }}-iso --out-link result-{{ host }}-iso
     dir="{{ out }}"; dir="${dir:-$({{ downloads }})}" && install -D -m 644 result-{{ host }}-iso/iso/*.iso "$dir/{{ host }}-nix-auto.iso"
 
-# Manage a Hyper-V VM after a UAC prompt: create, rebuild, destroy or compact tcyclops, dcyclops or dev, or enable or disable forwarding
+# Manage a Hyper-V VM after a UAC prompt: create, rebuild, destroy or compact dcyclops or dev, or enable or disable forwarding
 [arg("action", pattern="create|rebuild|destroy|compact|forwarding")]
 vm action *args:
     @{{ just_executable() }} iso_dir="{{ iso_dir }}" ssh_user="{{ ssh_user }}" ssh_key="{{ ssh_key }}" pwsh="{{ pwsh }}" _vm-{{ action }} {{ args }}
@@ -154,7 +154,7 @@ clean:
     rm -f result result-*
 
 # Build a VM's ISO, create it, install, detach the ISO, start it, and forget its old host key
-[arg("host", pattern="tcyclops|dcyclops|dev")]
+[arg("host", pattern="dcyclops|dev")]
 [private]
 _vm-create host *flags: (iso host iso_dir) _known-hosts-dir
     dir="{{ iso_dir }}"; dir="${dir:-$({{ downloads }})}" && {{ elevated }} "$(wslpath -wa scripts/hyper-v/create-nix-vm.ps1)" -VM {{ host }} -IsoPath "$(wslpath -wa "$dir/{{ host }}-nix-auto.iso")" -Start {{ flags }}
@@ -173,7 +173,7 @@ _vm-destroy host:
     rm -f result-{{ host }}-iso
 
 # Trim a VM's file systems, then shut it down, shrink its VHDX files and start it again
-[arg("host", pattern="tcyclops|dcyclops")]
+[arg("host", pattern="dcyclops")]
 [private]
 _vm-compact host: _known-hosts-dir
     @echo "Type {{ ssh_user }}'s sudo password on {{ host }}; nothing is shown while you do" >&2

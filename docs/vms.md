@@ -1,6 +1,6 @@
 # Hyper-V VMs
 
-`just vm ...` and `just iso` build and manage the VMs `tcyclops`, `dcyclops` and `dev` on
+`just vm ...` and `just iso` build and manage the VMs `dcyclops` and `dev` on
 the Windows PC, and need NixOS-WSL (see [Machines](hosts.md#machines)) and
 [PowerShell 7](manual-setup.md#powershell-7). The network they sit on is in
 [networking.md](networking.md). The steps for a first install are in
@@ -11,10 +11,10 @@ the guest runs the Hyper-V daemons. The script stops if any of that isn't in pla
 
 ## Disks
 
-`tcyclops` and `dcyclops` each get a 512 GB system disk for the OS, configuration and
-service data, and two 8 TB data disks mirrored (RAID 1) into one 8 TB array mounted at
-`/srv/media` for images, videos, ISOs and other large files. Members of the `media` group
-(the login users) can write there, and a degraded array shows in the journal from `mdadm`.
+`dcyclops` gets a 512 GB system disk for the OS, configuration and service data, and two
+8 TB data disks mirrored (RAID 1) into one 8 TB array mounted at `/srv/media` for images,
+videos, ISOs and other large files. Members of the `media` group (the login users) can
+write there, and a degraded array shows in the journal from `mdadm`.
 All disks are dynamic VHDX files, so they only take the space the guest has written.
 
 The system disk is split into logical volumes in `modules/nixos/hyperv-lvm.nix`, with most
@@ -30,7 +30,7 @@ The ISO goes in your Windows Downloads folder, or in `iso_dir` if set. Hyper-V c
 an ISO from a network share or from inside WSL, so `just vm create` refuses one there. The VM's disks,
 configuration and checkpoints all go in its folder under `E:\Hyper-V VMs`, and the script
 stops if an existing VM has any of them elsewhere. The folder is the VM's name without the
-brackets, such as `nix tcyclops.homelab.zezura.cc`, because PowerShell reads brackets as
+brackets, such as `nix dcyclops.homelab.zezura.cc`, because PowerShell reads brackets as
 wildcards.
 
 ## The install ISO
@@ -62,11 +62,11 @@ sudo lvextend -r -L 64G vg0/nix
 
 ## Rebuild, destroy and compact
 
-| Recipe                    | What it does                                                    |
-| ------------------------- | --------------------------------------------------------------- |
-| `just vm rebuild dcyclops` | Throws `dcyclops` away and reinstalls it. Refused for `tcyclops` |
-| `just vm destroy <vm>`    | Removes `dcyclops` or `dev` with its disks and ISO              |
-| `just vm compact <vm>`    | Shrinks the VM's VHDX files                                     |
+| Recipe                     | What it does                                       |
+| -------------------------- | -------------------------------------------------- |
+| `just vm rebuild dcyclops` | Throws `dcyclops` away and reinstalls it           |
+| `just vm destroy <vm>`     | Removes `dcyclops` or `dev` with its disks and ISO |
+| `just vm compact <vm>`     | Shrinks the VM's VHDX files                        |
 
 After a reinstall, [push the key before anything else](networking.md#ssh-host-keys).
 

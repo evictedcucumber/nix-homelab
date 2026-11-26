@@ -24,8 +24,7 @@
 
 .PARAMETER SwitchName
     Hyper-V virtual switch names whose host vEthernet interface should have
-    forwarding changed. Defaults to 'NixHomelab' (tcyclops) and
-    'NixHomelabDev' (dcyclops and dev).
+    forwarding changed. Defaults to 'NixHomelabDev' (dcyclops and dev).
 
 .PARAMETER SkipWsl
     Do not touch the WSL vEthernet interface or its Hyper-V firewall rule.
@@ -40,7 +39,7 @@ param(
     [ValidateSet('Enable', 'Disable')]
     [string]$Action,
 
-    [string[]]$SwitchName = @('NixHomelab', 'NixHomelabDev'),
+    [string[]]$SwitchName = @('NixHomelabDev'),
     [switch]$SkipWsl
 )
 
@@ -52,7 +51,6 @@ $WslAdapterNames = @('vEthernet (WSL)', 'vEthernet (WSL (Hyper-V firewall))')
 $WslVmCreatorId = '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}'
 $FirewallRuleName = 'NixHomelab-Block-Lab-To-WSL'
 $LabSubnets = @{
-    'NixHomelab'    = '172.16.0.0/24'
     'NixHomelabDev' = '172.16.1.0/24'
 }
 
