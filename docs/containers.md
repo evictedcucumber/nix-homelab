@@ -113,11 +113,11 @@ named `technitium` at `10.233.0.2`. Clients reach it on its own address (see
 From another machine (`dig` isn't installed on the hosts):
 
 ```bash
-dig @172.16.0.100 example.com
+dig @172.16.1.100 example.com
 ```
 
 Ports 80 and 443 are open to every private range by design, so any client on the LAN can
-reach the web interface, at `https://172.16.0.100/`. Its certificate is self-signed, so
+reach the web interface, at `https://172.16.1.100/`. Its certificate is self-signed, so
 browsers warn about it. Log in as `lifepod`. The server creates its user as `admin`, and the
 settings unit renames it on the first start. The password is `technitium-admin-password` in
 `secrets/<host>.yaml`, and the server only reads it on its first start. It won't start if
@@ -148,7 +148,7 @@ domains registered in the last 7 days, downloaded from jsDelivr every 24 hours. 
 are `blockListUrls` in `dns-server.nix`. To never block a domain, add it to `allowedDomains`
 there. That list replaces the web interface's allowed list on every start.
 The `homelab.zezura.cc` zone holds the host's own name (its LAN address, such as
-`tcyclops.homelab.zezura.cc`), `dns` (Technitium's), and `proxy`, `technitium` and `nginx`
+`dcyclops.homelab.zezura.cc`), `dns` (Technitium's), and `proxy`, `technitium` and `nginx`
 (Nginx Proxy Manager's), so the names resolve for every client that uses it. The
 records are `records` in `default.nix`, and a name whose container has no LAN address is left
 out. The unit deletes and recreates the zone on every start, so anything added to it in the
@@ -167,7 +167,7 @@ nixpkgs, left at its defaults apart from the first admin login.
 | Proxy hosts | 80 and 443 |
 | Admin web interface | 81, plain HTTP |
 
-The admin interface is at `http://172.16.0.101:81/` on tcyclops. Log in as
+The admin interface is at `http://172.16.1.101:81/` on dcyclops. Log in as
 `lifepod@homelab.zezura.cc`, because the app logs in by email. The password is
 `nginx-proxy-manager-admin-password` in `secrets/<host>.yaml`, and the app only reads it on
 its first start, when no user exists. Changing the secret later doesn't change the password:

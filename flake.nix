@@ -37,7 +37,6 @@
     let
       vmHosts = [
         "dcyclops"
-        "tcyclops"
       ];
 
       hostModules = name: [
