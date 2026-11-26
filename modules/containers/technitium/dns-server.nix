@@ -144,8 +144,16 @@ let
       # It moves to its new ports a few seconds after the reply, and only then is 443 free.
       request --fail --retry 60 --retry-delay 1 --retry-connrefused -o /dev/null https://127.0.0.1:${toString webSettings.webServiceTlsPort}/
       api=https://127.0.0.1:${toString webSettings.webServiceTlsPort}/api
-      call settings/set ${settingArgs settings}
-      echo "Applied the settings."
+      # With the certificate, once the host has written it, so it is set before the rest.
+      certificate_set=false
+      if [ -e ${certificateFile} ]; then
+        call settings/set ${settingArgs (settings // certificateSettings)}
+        certificate_set=true
+        echo "Applied the settings and the DNS certificate."
+      else
+        call settings/set ${settingArgs settings}
+        echo "Applied the settings."
+      fi
 
       call allowed/flush
       ${lib.optionalString (allowedDomains != [ ]) ''
@@ -166,16 +174,26 @@ let
       )}
       echo "Replaced the ${zone} zone with ${toString (lib.length (lib.attrNames records))} records."
 
-      # The server learns the path only here, and a file that isn't there yet would fail the
-      # call. After that it reloads the file whenever it changes.
-      until [ -e ${certificateFile} ]; do
-        echo "Waiting for the DNS certificate, which the host writes once it has issued one."
-        sleep 30
-      done
-      # Logs in again, as waiting can outlast the session.
-      login ${adminUser}
-      call settings/set ${settingArgs certificateSettings}
-      echo "Applied the DNS certificate."
+      # A path to a file that isn't there yet would fail the call, so the first time it waits for
+      # the host. After that the server reloads the file whenever it changes.
+      if [ "$certificate_set" = false ]; then
+        until [ -e ${certificateFile} ]; do
+          echo "Waiting for the DNS certificate, which the host writes once it has issued one."
+          sleep 30
+        done
+        # Logs in again, as waiting can outlast the session.
+        login ${adminUser}
+        reply=$(authorized ${settingArgs certificateSettings} "$api/settings/set")
+        if ! jq -e '.status == "ok"' <<< "$reply" > /dev/null; then
+          echo "The DNS certificate failed: $(jq -r '.errorMessage // "no valid reply"' <<< "$reply" || true)." >&2
+          # A file the server rejects stays rejected, and a retry would replace the zone each time.
+          if jq -e '.status == "error"' <<< "$reply" > /dev/null 2>&1; then
+            exit 2
+          fi
+          exit 1
+        fi
+        echo "Applied the DNS certificate."
+      fi
     '';
   };
 in
@@ -263,7 +281,7 @@ in
       ImportCredential = credential;
       ExecStart = lib.getExe applySettings;
       # While the server is still starting. Exit 2 is a wrong password, which retrying would
-      # only get the network locked out for.
+      # only get the network locked out for, or a rejected certificate.
       Restart = "on-failure";
       RestartSec = 10;
       RestartPreventExitStatus = 2;
