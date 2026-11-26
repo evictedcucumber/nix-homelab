@@ -138,11 +138,12 @@ in
   # Only the dashboard, which technitium.<domain> forwards to.
   containerFirewall.extraOutputRules = "ip daddr 10.233.0.2 tcp dport 53443 accept";
 
-  # Applies the settings again when a renewal changes the certificate. The settings unit stays
-  # active, so a service restarts it.
+  # Applies the settings again when the host writes the certificate. The directory, as a file
+  # that doesn't exist yet isn't watched. The settings unit stays active, so a service restarts it.
+  systemd.tmpfiles.rules = [ "d ${certificateDir} 0700 ${user} ${user} -" ];
   systemd.paths.nginx-proxy-manager-certificate = {
     wantedBy = [ "multi-user.target" ];
-    pathConfig.PathChanged = "${certificateDir}/fullchain.pem";
+    pathConfig.PathChanged = certificateDir;
   };
   systemd.services.nginx-proxy-manager-certificate = {
     description = "Apply the Nginx Proxy Manager settings again for a new certificate";
