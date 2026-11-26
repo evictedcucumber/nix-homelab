@@ -8,28 +8,44 @@ let
   # A number, because the build checks the rules where the user doesn't exist. The module
   # doesn't give the acme user an id of its own, and 399 is the last one NixOS leaves static.
   acmeUid = 399;
+  inherit (config.certificate) staging;
 in
 {
-  sops.secrets.${token} = { };
+  options.certificate.staging = lib.mkEnableOption "Let's Encrypt's staging service, for a host that is reinstalled often. Its limits are far higher, but only this host's containers trust its certificates";
 
-  users.users.acme.uid = acmeUid;
-
-  security.acme = {
-    acceptTerms = true;
-    certs.${domain} = {
-      domain = "*.${domain}";
-      dnsProvider = "cloudflare";
-      credentialFiles.CF_DNS_API_TOKEN_FILE = config.sops.secrets.${token}.path;
-      # The host can't reach Cloudflare's nameservers on port 53, so lego waits for the record
-      # to show up in the host's own resolver, which dnsdist answers from Cloudflare's.
-      dnsAuthoritativePropagationCheck = false;
-      dnsRecursivePropagationCheck = true;
-      dnsResolver = "127.0.0.1:5300";
-    };
+  # The containers check the certificate in DNS over TLS. Both roots, from
+  # https://letsencrypt.org/docs/staging-environment/.
+  options.containers = lib.mkOption {
+    type = lib.types.attrsOf (
+      lib.types.submodule {
+        config.config.security.pki.certificateFiles = lib.optional staging ./letsencrypt-staging-roots.pem;
+      }
+    );
   };
 
-  # Only the issuing, to Cloudflare's API and Let's Encrypt, which are public addresses.
-  hostFirewall.extraOutputRules = ''
-    meta skuid ${toString acmeUid} ip daddr != { ${lib.concatStringsSep ", " (import ./non-public.nix)} } tcp dport 443 accept
-  '';
+  config = {
+    sops.secrets.${token} = { };
+
+    users.users.acme.uid = acmeUid;
+
+    security.acme = {
+      acceptTerms = true;
+      certs.${domain} = {
+        domain = "*.${domain}";
+        dnsProvider = "cloudflare";
+        credentialFiles.CF_DNS_API_TOKEN_FILE = config.sops.secrets.${token}.path;
+        # The host can't reach Cloudflare's nameservers on port 53, so lego waits for the record
+        # to show up in the host's own resolver, which dnsdist answers from Cloudflare's.
+        dnsAuthoritativePropagationCheck = false;
+        dnsRecursivePropagationCheck = true;
+        dnsResolver = "127.0.0.1:5300";
+        server = lib.mkIf staging "https://acme-staging-v02.api.letsencrypt.org/directory";
+      };
+    };
+
+    # Only the issuing, to Cloudflare's API and Let's Encrypt, which are public addresses.
+    hostFirewall.extraOutputRules = ''
+      meta skuid ${toString acmeUid} ip daddr != { ${lib.concatStringsSep ", " (import ./non-public.nix)} } tcp dport 443 accept
+    '';
+  };
 }

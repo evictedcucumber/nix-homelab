@@ -5,4 +5,7 @@
   ];
 
   lan.prefix = "172.16.1";
+
+  # Reinstalled many times a day, which would soon reach Let's Encrypt's limits.
+  certificate.staging = true;
 }

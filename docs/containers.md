@@ -181,6 +181,13 @@ Cloudflare's nameservers on port 53, so lego waits for the record in the host's 
 (`dnsdist`) instead of the authoritative ones. The certificate doesn't cover
 `homelab.zezura.cc` itself, and there is no email for expiry notices.
 
+A host that is reinstalled often sets `certificate.staging = true`, as `dcyclops` does. Every
+fresh install asks for a new certificate, and Let's Encrypt allows only 5 a week for the same
+name. Its [staging service](https://letsencrypt.org/docs/staging-environment/) allows far
+more, but nothing trusts its certificates, so the host's containers trust its two roots
+(`letsencrypt-staging-roots.pem`) for DNS over TLS. Browsers show a warning for that host's
+proxied names.
+
 Each container that uses it has a host unit that hands it over (`certificate-handoff.nix`).
 They run as root with only the rights to reach the container's directory and to give the
 files, mode 0600, to the container's host user. They run at boot and after each renewal, and
