@@ -29,9 +29,12 @@ in
   config = {
     sops.secrets.${token}.restartUnits = orders;
 
-    # Orders fail while the token is missing, as on a fresh install until `just secrets-push`
-    # and the next deploy. sops-nix restarts nothing for that first decryption, so order once
-    # the token shows up instead of at the next retry.
+    # The token is missing on a fresh install until `just secrets-push` and the next deploy, and
+    # sops-nix restarts nothing for that first decryption. Until then the orders skip their start
+    # instead of failing, and they run once it shows up.
+    systemd.services = lib.genAttrs (map (lib.removeSuffix ".service") orders) (_: {
+      unitConfig.ConditionPathExists = config.sops.secrets.${token}.path;
+    });
     systemd.paths.cloudflare-token = {
       wantedBy = [ "paths.target" ];
       pathConfig = {
