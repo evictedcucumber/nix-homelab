@@ -10,6 +10,7 @@ let
   # doesn't give the acme user an id of its own, and 399 is the last one NixOS leaves static.
   acmeUid = 399;
   inherit (config.certificate) staging;
+  orders = map (cert: "acme-order-renew-${cert}.service") (lib.attrNames config.security.acme.certs);
 in
 {
   options.certificate.staging = lib.mkEnableOption "Let's Encrypt's staging service, for a host that is reinstalled often. Its limits are far higher, but only this host's containers trust its certificates";
@@ -26,10 +27,19 @@ in
   };
 
   config = {
-    # Orders fail until the token arrives, as on a fresh install, so retry them when it does.
-    sops.secrets.${token}.restartUnits = map (cert: "acme-order-renew-${cert}.service") (
-      lib.attrNames config.security.acme.certs
-    );
+    sops.secrets.${token}.restartUnits = orders;
+
+    # Orders fail while the token is missing, as on a fresh install until `just secrets-push`
+    # and the next deploy. sops-nix restarts nothing for that first decryption, so order once
+    # the token shows up instead of at the next retry.
+    systemd.paths.cloudflare-token = {
+      wantedBy = [ "paths.target" ];
+      pathConfig = {
+        PathExists = config.sops.secrets.${token}.path;
+        Unit = "cloudflare-token.target";
+      };
+    };
+    systemd.targets.cloudflare-token.wants = orders;
 
     users.users.acme.uid = acmeUid;
 
