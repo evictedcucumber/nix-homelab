@@ -33,7 +33,9 @@ let
       trap '[[ -z $tmp ]] || rm -f -- "$tmp"' EXIT
       place() {
         tmp=$(mktemp ${hostDir}/.certificate.XXXXXX)
-        install -o ${container} -g ${container} -m 0600 -- "$1" "$tmp"
+        # mktemp leaves it 0600. Chown last: changing the mode of a file root doesn't own needs CAP_FOWNER.
+        cp -- "$1" "$tmp"
+        chown -- ${container}:${container} "$tmp"
         mv -- "$tmp" "$2"
         tmp=
       }
