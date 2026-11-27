@@ -1,7 +1,7 @@
 # Deploying
 
 ```bash
-just deploy tcyclops
+just deploy dcyclops
 ```
 
 Deploy changes to a VM first. `just deploy-test <host>` does the same but reverts on the

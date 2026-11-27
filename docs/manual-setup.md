@@ -170,8 +170,8 @@ Commit them. Run `just set-password <user>` again to change one, then deploy.
 If `secrets/<host>.yaml` is missing, create it, encrypted for the admin key only. It asks
 twice for each service password, such as the Technitium and Nginx Proxy Manager admin
 passwords, and for the Cloudflare API token, so generate them in
-your password manager and keep them there. It never replaces a file. `secrets/tcyclops.yaml` and
-`secrets/dcyclops.yaml` already exist.
+your password manager and keep them there. It never replaces a file. `secrets/dcyclops.yaml`
+already exists.
 
 ```bash
 just secrets-init <host>
@@ -188,12 +188,12 @@ Do this once per VM, on the Hyper-V PC, from NixOS-WSL. The ISO installs the SSH
    `scripts/hyper-v/` need administrator rights:
 
    ```bash
-   just vm create tcyclops
+   just vm create dcyclops
    ```
 
    The ISO **wipes the disk with no prompt**, so attach it only to its own VM. It goes in
    your Windows Downloads folder. To put it elsewhere on a Windows drive:
-   `just iso_dir=/mnt/e/isos vm create tcyclops`. If creating the VM fails, the script
+   `just iso_dir=/mnt/e/isos vm create dcyclops`. If creating the VM fails, the script
    removes what it created, so you can run it again. What the ISO and flags do is in
    [vms.md](vms.md#the-install-iso).
 
@@ -213,14 +213,14 @@ node (NixOS-WSL), then Windows. See [vms.md](vms.md#rebuild-destroy-and-compact)
 ### Push the key and deploy
 
 **On:** control node, except the fingerprint check, which is on the host console. Pushing
-or deploying to `tcyclops` or `dcyclops` needs NixOS-WSL.
+or deploying to `dcyclops` needs NixOS-WSL.
 
 A host decrypts `secrets/<host>.yaml` with its own age key. Make it once per host, then
 commit `.sops.yaml` and `secrets/<host>.yaml` (if it exists). It refuses if the key file
 exists:
 
 ```bash
-just secrets-keygen tcyclops
+just secrets-keygen dcyclops
 ```
 
 A new install doesn't have the key, so push it after every install, including
@@ -228,7 +228,7 @@ A new install doesn't have the key, so push it after every install, including
 key isn't pinned:
 
 ```bash
-just secrets-push tcyclops
+just secrets-push dcyclops
 ```
 
 It shows the host's SSH key fingerprint. On the host console, run
@@ -237,7 +237,7 @@ key. It then copies the age key to `/var/lib/sops-nix/key.txt` on the host, with
 prompt. See [After a reinstall](secrets.md#secrets-and-passwords). Then deploy:
 
 ```bash
-just deploy tcyclops
+just deploy dcyclops
 ```
 
 Deploy later changes to a VM first.
@@ -246,8 +246,8 @@ Deploy later changes to a VM first.
 
 **On:** control node.
 
-For a host already installed from an earlier version of this repo, such as `tcyclops` or
-`dcyclops` before the password and secrets changes: it has `captain`, accepts the control
+For a host already installed from an earlier version of this repo, such as `dcyclops`
+before the password and secrets changes: it has `captain`, accepts the control
 node's SSH key, and has the current disk layout (see
 [vms.md](vms.md#changing-the-disk-layout)). A host without those is reinstalled from the
 ISO instead. Run the steps in this order. Steps 2 and 4 need NixOS-WSL for a VM.

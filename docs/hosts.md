@@ -5,8 +5,7 @@
 | Machine         | What it is                      | Where it runs                  | Role                                          |
 | --------------- | ------------------------------- | ------------------------------ | --------------------------------------------- |
 | Control node    | NixOS-WSL, or a NixOS machine   | Windows PC, or a separate PC   | Runs `just`, builds, signs and deploys, and holds the keys |
-| Windows PC      | Windows with Hyper-V            | On its own                     | Hosts the three VMs below                     |
-| `tcyclops`      | Hyper-V VM                      | Windows PC                     | Long-lived test VM                            |
+| Windows PC      | Windows with Hyper-V            | On its own                     | Hosts the two VMs below                       |
 | `dcyclops`      | Hyper-V VM                      | Windows PC                     | Throwaway dev VM, rebuilt whenever needed     |
 | `dev`           | Hyper-V VM                      | Windows PC                     | Temporary desktop for trying `dcyclops`       |
 
@@ -17,12 +16,11 @@ The control node's own configuration isn't in this repo. The Hyper-V recipes and
 the VMs need NixOS-WSL on the Windows PC, because the VMs sit on internal Hyper-V switches
 behind its NAT. A standalone NixOS control node can't manage any host yet.
 
-These VMs mirror the Debian `tcyclops` and `dcyclops` from the `homelab` repo and
-run alongside them. Both labs use the same FQDNs, and only the Hyper-V VM names differ:
+`dcyclops` mirrors the Debian VM of the same name from the `homelab` repo and runs
+alongside it. Both labs use the same FQDN, and only the Hyper-V VM names differ:
 
 | Debian VM name               | Nix VM name                        |
 | ---------------------------- | ---------------------------------- |
-| `tcyclops.homelab.zezura.cc` | `[nix] tcyclops.homelab.zezura.cc` |
 | `dcyclops.homelab.zezura.cc` | `[nix] dcyclops.homelab.zezura.cc` |
 
 ## Repository layout

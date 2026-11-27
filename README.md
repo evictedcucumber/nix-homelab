@@ -50,12 +50,12 @@ Run `just` to list the recipes:
 | `just clean`                           | Remove `result` links                        |
 
 † Needs a NixOS-WSL control node on the Hyper-V PC (`just iso` only when `dir` is left
-out). So does any recipe that connects to `tcyclops` or `dcyclops`.
+out). So does any recipe that connects to `dcyclops`.
 
 Deploy changes to a VM first:
 
 ```bash
-just deploy tcyclops
+just deploy dcyclops
 ```
 
 ## Documentation

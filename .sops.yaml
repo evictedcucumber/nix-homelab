@@ -7,7 +7,3 @@ creation_rules:
     key_groups:
       - age: [age1rsx744p6tq8engc0358qmfk0js8047ex2cx65ru5tfsukhl54vfsdjva20, age1d58l7kmywduj52rjpeasgdlgzncwzynwga58a8n2tfz50vtu6p2qjgpu03, # host
         ]
-  - path_regex: ^secrets/tcyclops\.yaml$
-    key_groups:
-      - age: [age1rsx744p6tq8engc0358qmfk0js8047ex2cx65ru5tfsukhl54vfsdjva20, age1fvzwrfp0k265pmyxs54uc6700mj5ayng9y0hyayf8zmayjx7pduskv5fx0, # host
-        ]
