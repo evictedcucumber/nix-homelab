@@ -26,7 +26,10 @@ in
   };
 
   config = {
-    sops.secrets.${token} = { };
+    # Orders fail until the token arrives, as on a fresh install, so retry them when it does.
+    sops.secrets.${token}.restartUnits = map (cert: "acme-order-renew-${cert}.service") (
+      lib.attrNames config.security.acme.certs
+    );
 
     users.users.acme.uid = acmeUid;
 
