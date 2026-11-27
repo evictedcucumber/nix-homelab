@@ -31,9 +31,12 @@ in
 
     # The token is missing on a fresh install until `just secrets-push` and the next deploy, and
     # sops-nix restarts nothing for that first decryption. Until then the orders skip their start
-    # instead of failing, and they run once it shows up.
-    systemd.services = lib.genAttrs (map (lib.removeSuffix ".service") orders) (_: {
+    # instead of failing, and they run once it shows up. The skip leaves the ACME module's account
+    # target active, so it no longer has the first order create the shared account before the
+    # others run. They wait for it here instead.
+    systemd.services = lib.genAttrs (map (lib.removeSuffix ".service") orders) (name: {
       unitConfig.ConditionPathExists = config.sops.secrets.${token}.path;
+      after = lib.remove "${name}.service" (lib.take 1 orders);
     });
     systemd.paths.cloudflare-token = {
       wantedBy = [ "paths.target" ];
