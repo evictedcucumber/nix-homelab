@@ -25,12 +25,38 @@ in
     );
   };
 
-  config.sops.secrets = lib.mkMerge (
-    lib.mapAttrsToList (
-      name: c:
-      lib.genAttrs c.credentials (_: {
-        restartUnits = [ "container@${name}.service" ];
-      })
-    ) config.containers
-  );
+  config = {
+    sops.secrets = lib.mkMerge (
+      lib.mapAttrsToList (
+        name: c:
+        lib.genAttrs c.credentials (_: {
+          restartUnits = [ "container@${name}.service" ];
+        })
+      ) config.containers
+    );
+
+    # On a fresh install the secrets only arrive with `just secrets-push` and the next deploy, and
+    # sops-nix restarts nothing for that first decryption. Until then a container skips its start
+    # instead of failing every few seconds, and it starts once they show up.
+    systemd = lib.mkMerge (
+      lib.mapAttrsToList (
+        name: c:
+        let
+          paths = map (id: config.sops.secrets.${id}.path) c.credentials;
+          target = "container-${name}-credentials";
+        in
+        lib.mkIf (c.credentials != [ ]) {
+          services."container@${name}".unitConfig.ConditionPathExists = paths;
+          paths.${target} = {
+            wantedBy = [ "paths.target" ];
+            pathConfig = {
+              PathExists = paths;
+              Unit = "${target}.target";
+            };
+          };
+          targets.${target}.wants = [ "container@${name}.service" ];
+        }
+      ) config.containers
+    );
+  };
 }
