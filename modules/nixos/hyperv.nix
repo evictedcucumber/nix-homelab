@@ -13,11 +13,9 @@
   # driver behind the Guest Service Interface, which hv-fcopy uses.
   boot.kernelModules = [ "uio_hv_generic" ];
 
-  # Hyper-V keeps the RTC in the Windows host's local time. Its driver loads in the initrd,
-  # because once loaded it sets the clock as if the RTC were UTC, undoing systemd's correction.
-  time.hardwareClockInLocalTime = true;
-  time.timeZone = lib.mkDefault "Africa/Johannesburg"; # The Windows host's.
-  boot.initrd.kernelModules = [ "rtc_cmos" ];
+  # Hyper-V keeps the RTC in the Windows host's local time, and its driver sets the clock from it
+  # as if it were UTC. Without it, only Hyper-V's time sync sets the clock at boot, from the host.
+  boot.blacklistedKernelModules = [ "rtc_cmos" ];
 
   # nixpkgs prefixes this condition with /dev/vmbus/, so hv-fcopy never starts.
   systemd.services.hv-fcopy.unitConfig.ConditionPathExists = [
