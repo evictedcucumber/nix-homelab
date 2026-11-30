@@ -23,6 +23,11 @@
     Microsoft supports only one NAT per host, so it warns if another one exists,
     such as the Debian lab's "HomelabNAT".
 
+    Creating or updating a VM with LimitInternet sets port ACLs on its network adapter that
+    deny all traffic except to and from private ranges and outbound to $InternetAllowlist,
+    resolving its names again. A VM without it has its ACLs removed and is unrestricted.
+    -Destroy and -Rebuild remove them.
+
       dcyclops  Ephemeral dev VM. Brought up, used, brought down, and rebuilt
                 from scratch with -Rebuild (e.g. -VM dcyclops -Rebuild -Start).
       dev       Ephemeral desktop VM for testing services on dcyclops's network.
@@ -171,6 +176,7 @@ $VMConfigs = @{
         DataVHDSize   = 8TB
         DataVHDCount  = 2
         Ephemeral     = $true
+        LimitInternet = $true
         SwitchName    = "NixHomelabDev"
         HostIPAddress = "172.16.1.1"
         Subnet        = "172.16.1.0/24"
@@ -181,6 +187,7 @@ $VMConfigs = @{
         CPUCount      = 2
         VHDSize       = 16GB
         Ephemeral     = $true
+        LimitInternet = $false
         SwitchName    = "NixHomelabDev"
         HostIPAddress = "172.16.1.1"
         Subnet        = "172.16.1.0/24"
@@ -237,6 +244,23 @@ $NatName = "NixHomelabNAT"
 $NatPrefix = "172.16.0.0/16"
 $LabAdapterAliases = @("vEthernet (NixHomelabDev)")
 
+# The VM's port ACLs allow these and deny everything else, in both directions.
+$PrivateRanges = @("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+
+# Outbound only, with return traffic. Names resolve through Cloudflare, as the guest's do,
+# each time the script runs. Let's Encrypt publishes no addresses, so a rerun picks up new ones.
+$InternetAllowlist = @(
+    # DNS over TLS, as in modules/nixos/dns-upstreams.nix
+    @{ Remote = "1.1.1.1", "1.0.0.1", "9.9.9.9", "149.112.112.112"; Protocol = "TCP"; Port = 853 }
+    # NTS key exchange, then NTP
+    @{ Remote = "time.cloudflare.com"; Protocol = "TCP"; Port = 4460 }
+    @{ Remote = "time.cloudflare.com"; Protocol = "UDP"; Port = 123 }
+    # The DNS-01 challenge records, then the certificate
+    @{ Remote = "api.cloudflare.com"; Protocol = "TCP"; Port = 443 }
+    @{ Remote = "acme-v02.api.letsencrypt.org", "acme-staging-v02.api.letsencrypt.org"; Protocol = "TCP"; Port = 443 }
+)
+$AllowlistResolver = "1.1.1.1"
+
 $VMPath = "E:\Hyper-V VMs"
 $VMRoot = [System.IO.Path]::GetFullPath((Join-Path $VMPath $StorageName))
 $VHDDirectory = Join-Path $VMRoot "Virtual Hard Disks"
@@ -272,6 +296,12 @@ function Remove-LabVM
             {
                 Write-Host "Turning off VM '$Name'..." -ForegroundColor Cyan
                 Stop-VM -VM (Get-LabVM) -TurnOff -Force -Confirm:$false
+            }
+
+            Write-Host "Removing the port ACLs of VM '$Name'..." -ForegroundColor Cyan
+            foreach ($adapter in Get-VMNetworkAdapter -VM (Get-LabVM))
+            {
+                Get-VMNetworkAdapterExtendedAcl -VMNetworkAdapter $adapter | Remove-VMNetworkAdapterExtendedAcl
             }
 
             # With its disks attached, Remove-VM merges each checkpoint into its base
@@ -1001,6 +1031,90 @@ if ($adapter -and $adapter.SwitchName -ne $SwitchName)
         Connect-VMNetworkAdapter `
             -VMNetworkAdapter $adapter `
             -SwitchName $SwitchName
+    }
+}
+
+# ---------------------------------------------------------------------
+# Internet Allowlist
+# ---------------------------------------------------------------------
+
+# Host firewall rules don't see traffic WinNAT forwards, so the VM's switch port filters it.
+function Set-LabInternetAllowlist
+{
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([Parameter(Mandatory)] $Adapter)
+
+    # Resolve every name before touching the old rules, so a failed lookup leaves them in place.
+    $allowed = foreach ($entry in $InternetAllowlist)
+    {
+        foreach ($remote in $entry.Remote)
+        {
+            $addresses = @(
+                if ($remote -as [ipaddress]) { $remote }
+                else
+                {
+                    Resolve-DnsName -Name $remote -Type A -Server $AllowlistResolver -DnsOnly |
+                        Where-Object { $_.Type -eq 'A' } |
+                        ForEach-Object { $_.IPAddress }
+                }
+            )
+            if ($addresses.Count -eq 0)
+            {
+                throw "'$remote' has no IPv4 address, so the allowlist for '$Name' was left unchanged."
+            }
+
+            foreach ($address in $addresses)
+            {
+                [pscustomobject]@{ Address = $address; Protocol = $entry.Protocol; Port = $entry.Port }
+            }
+        }
+    }
+    $allowed = @($allowed | Sort-Object -Property Address, Protocol, Port -Unique)
+
+    if (-not $PSCmdlet.ShouldProcess($Name, "Allow only private ranges and $($allowed.Count) internet endpoints"))
+    {
+        return
+    }
+
+    Write-Host "Setting the port ACLs of VM '$Name'..." -ForegroundColor Cyan
+    Get-VMNetworkAdapterExtendedAcl -VMNetworkAdapter $Adapter | Remove-VMNetworkAdapterExtendedAcl
+
+    # The highest weight is checked first and the first match wins. Port ACLs have no implicit
+    # deny, so the lowest weights deny everything.
+    $weight = 1
+    foreach ($direction in 'Inbound', 'Outbound')
+    {
+        Add-VMNetworkAdapterExtendedAcl -VMNetworkAdapter $Adapter -Action Deny -Direction $direction -Weight ($weight++)
+    }
+
+    foreach ($range in $PrivateRanges)
+    {
+        foreach ($direction in 'Inbound', 'Outbound')
+        {
+            Add-VMNetworkAdapterExtendedAcl -VMNetworkAdapter $Adapter -Action Allow -Direction $direction `
+                -RemoteIPAddress $range -Weight ($weight++)
+        }
+    }
+
+    foreach ($rule in $allowed)
+    {
+        Add-VMNetworkAdapterExtendedAcl -VMNetworkAdapter $Adapter -Action Allow -Direction Outbound `
+            -RemoteIPAddress $rule.Address -Protocol $rule.Protocol -RemotePort $rule.Port `
+            -Stateful $true -IdleSessionTimeout 3600 -Weight ($weight++)
+        Write-Host "  Allowed $($rule.Protocol) $($rule.Address):$($rule.Port)"
+    }
+}
+
+foreach ($labAdapter in Get-VMNetworkAdapter -VM (Get-LabVM) -ErrorAction SilentlyContinue)
+{
+    if ($VMConfig.LimitInternet)
+    {
+        Set-LabInternetAllowlist -Adapter $labAdapter
+    }
+    elseif ($PSCmdlet.ShouldProcess($Name, "Remove port ACLs"))
+    {
+        # The VM may have been created while it was still limited.
+        Get-VMNetworkAdapterExtendedAcl -VMNetworkAdapter $labAdapter | Remove-VMNetworkAdapterExtendedAcl
     }
 }
 

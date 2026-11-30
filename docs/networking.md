@@ -26,6 +26,37 @@ on its target.
 After a NixOS-WSL restart, run `just vm forwarding enable` again, because Windows resets
 forwarding on the WSL adapter.
 
+## Internet access
+
+`just vm create dcyclops` limits it to private ranges and a short allowlist of internet
+endpoints, with Hyper-V port ACLs on its network adapter. Windows Firewall rules
+don't apply, because they don't see traffic that WinNAT forwards. `just vm destroy` and
+`just vm rebuild` remove the ACLs with the VM. `dev` has no ACLs and reaches the whole
+internet; `just vm create dev` removes any it has. `LimitInternet` in `$VMConfigs` picks
+which VMs are limited.
+
+| Endpoint                                                               | Port              | For              |
+| ---------------------------------------------------------------------- | ----------------- | ---------------- |
+| `1.1.1.1`, `1.0.0.1`, `9.9.9.9`, `149.112.112.112`                     | TCP 853           | DNS over TLS     |
+| `time.cloudflare.com`                                                  | TCP 4460, UDP 123 | NTS and NTP      |
+| `api.cloudflare.com`                                                   | TCP 443           | DNS-01 challenge |
+| `acme-v02.api.letsencrypt.org`, `acme-staging-v02.api.letsencrypt.org` | TCP 443           | Certificates     |
+
+Only outbound connections to them are allowed, and the replies. Nothing from the internet can
+open a connection to it. Everything to and from `10.0.0.0/8`, `172.16.0.0/12` and
+`192.168.0.0/16` is allowed, so WSL and the LAN can still reach it.
+
+Names are resolved through `1.1.1.1` each time `just vm create` runs. Let's Encrypt publishes
+no addresses and may change them, so if certificate renewal starts failing, run
+`just vm create <vm>` again to refresh them. Keep the DNS addresses in `$InternetAllowlist`,
+in `scripts/hyper-v/create-nix-vm.ps1`, in step with `modules/nixos/dns-upstreams.nix`.
+
+Show a VM's rules on Windows:
+
+```powershell
+Get-VM | Where-Object Name -eq '[nix] dcyclops.homelab.zezura.cc' | Get-VMNetworkAdapter | Get-VMNetworkAdapterExtendedAcl
+```
+
 ## SSH host keys
 
 `just` keeps host keys in `~/.ssh/known_hosts.d/<address>`, one file per address, and never
