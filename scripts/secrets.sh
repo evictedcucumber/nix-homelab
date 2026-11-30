@@ -12,7 +12,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 user=${DEPLOY_USER:-captain}
-names=(technitium-admin-password nginx-proxy-manager-admin-password cloudflare-dns-api-token)
+names=(technitium-admin-password cloudflare-dns-api-token)
 fetched=
 host_keys=${NIX_HOMELAB_HOST_KEYS:-$HOME/.config/nix-homelab/hosts}
 admin_identity=${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}

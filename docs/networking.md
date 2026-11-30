@@ -40,19 +40,19 @@ After any install, run `just secrets-push <host>` before `just deploy`, `just re
 
 ## Service addresses
 
-Technitium DNS Server and Nginx Proxy Manager each have an address of their own on the
+Technitium DNS Server and Caddy each have an address of their own on the
 host's network:
 
 | Service                                                  | Host number | `dcyclops`     |
 | -------------------------------------------------------- | ----------- | -------------- |
 | [Technitium](containers.md#technitium-dns-server)        | 100         | `172.16.1.100` |
-| [Nginx Proxy Manager](containers.md#nginx-proxy-manager) | 101         | `172.16.1.101` |
+| [Caddy](containers.md#caddy)                             | 101         | `172.16.1.101` |
 
 Technitium also answers for names under `homelab.zezura.cc`: the host's own name is its
-address, `dns.` is Technitium's (its DNS over TLS and HTTPS name), and `proxy.`,
-`technitium.` and `nginx.` are Nginx Proxy Manager's. Each host's Technitium knows only its
-own host's names. The last two are proxied to the Technitium and Nginx Proxy Manager web
-interfaces, over HTTPS with the wildcard certificate. Only clients that use Technitium for DNS
+address, `dns.` is Technitium's (its DNS over TLS and HTTPS name), and `proxy.` and
+`technitium.` are Caddy's. Each host's Technitium knows only its
+own host's names. `technitium.` is proxied to Technitium's web
+interface, over HTTPS with the wildcard certificate. Only clients that use Technitium for DNS
 can resolve them.
 
 Technitium answers on its address at 53 (plain), 853 (DNS over TLS) and 443 (DNS over HTTPS,

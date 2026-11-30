@@ -82,7 +82,7 @@ outbound connection, so everything reaches them by `just deploy` from the contro
 and hosts don't answer ping. A host can also connect to its own [containers](containers.md#containers),
 and forwards inbound DNS and web traffic for its extra addresses to
 [Technitium](containers.md#technitium-dns-server) and
-[Nginx Proxy Manager](containers.md#nginx-proxy-manager).
+[Caddy](containers.md#caddy).
 
 DNS goes from `systemd-resolved` to `dnsdist`, which sends it over TLS to Cloudflare, or
 to Quad9 while Cloudflare is down, and returns to Cloudflare when it recovers. There's no

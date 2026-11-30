@@ -1,9 +1,12 @@
-# Nginx Proxy Manager in a container, with its proxy and admin ports on an address of its own on
-# the host's network. Left at its defaults, apart from the initial admin login.
-{ config, my-nixpkgs, ... }:
+# Caddy in a container, with HTTP and HTTPS on an address of its own on the host's network. It
+# proxies names under the host's domain, with the wildcard certificate the host hands over.
+{ config, ... }:
 let
-  credential = "nginx-proxy-manager-admin-password";
-  dataDir = "/var/lib/nginx-proxy-manager";
+  domain = config.networking.domain;
+  dataDir = "/var/lib/proxy";
+  # The key and the chain in one file, so a renewal replaces both at once.
+  certificateDir = "${dataDir}/tls";
+  certificate = "${certificateDir}/certificate.pem";
 in
 {
   imports = [
@@ -15,32 +18,72 @@ in
     localAddress = "10.233.0.3";
     uid = 3001;
     inherit dataDir;
-    credentials = [ credential ];
     lan.hostNumber = 101;
     lan.ports = [
       { port = 80; }
-      { port = 81; }
       { port = 443; }
     ];
 
-    specialArgs = { inherit dataDir; };
-
     config = {
-      imports = [
-        my-nixpkgs.nixosModules.nginx-proxy-manager
-        ./settings.nix
+      # Only the dashboard, which technitium.<domain> forwards to.
+      containerFirewall.extraOutputRules = "ip daddr 10.233.0.2 tcp dport 53443 accept";
+      networking.firewall.allowedTCPPorts = [
+        80
+        443
       ];
 
-      services.nginx-proxy-manager = {
+      services.caddy = {
         enable = true;
-        openFirewall = true;
         # The data directory belongs to the framework's user.
         user = "proxy";
         group = "proxy";
-        initialAdmin = {
-          # It logs in by email, so the lifepod username becomes an address.
-          email = "lifepod@${config.networking.domain}";
-          passwordFile = "/run/credentials/@system/${credential}";
+        # Without the admin API a reload can't work, so a new config restarts it.
+        enableReload = false;
+        globalConfig = ''
+          admin off
+          servers {
+            protocols h1 h2
+          }
+        '';
+        # One site for the wildcard, so any other name under the domain gets no reply.
+        virtualHosts."*.${domain}" = {
+          logFormat = "output stderr";
+          extraConfig = ''
+            tls ${certificate} ${certificate}
+
+            @technitium host technitium.${domain}
+            handle @technitium {
+              reverse_proxy https://10.233.0.2:53443 {
+                # Its dashboard only has a self-signed certificate.
+                transport http {
+                  tls_insecure_skip_verify
+                }
+              }
+            }
+
+            handle {
+              abort
+            }
+          '';
+        };
+      };
+
+      # Caddy keeps its state in its home, as with the module's own user.
+      users.users.proxy.home = "/var/lib/caddy";
+
+      # Starts once the host has handed the certificate over, and restarts for each new one. The
+      # directory is watched, as a file that doesn't exist yet isn't.
+      systemd.services.caddy.unitConfig.ConditionPathExists = certificate;
+      systemd.tmpfiles.rules = [ "d ${certificateDir} 0700 proxy proxy -" ];
+      systemd.paths.caddy-certificate = {
+        wantedBy = [ "multi-user.target" ];
+        pathConfig.PathChanged = certificateDir;
+      };
+      systemd.services.caddy-certificate = {
+        description = "Restart Caddy for a new certificate";
+        serviceConfig = {
+          Type = "oneshot";
+          ExecStart = "${config.systemd.package}/bin/systemctl restart caddy.service";
         };
       };
     };

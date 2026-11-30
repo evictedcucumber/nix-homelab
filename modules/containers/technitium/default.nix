@@ -13,7 +13,6 @@ let
       dns = "technitium";
       proxy = "proxy";
       technitium = "proxy";
-      nginx = "proxy";
     }
     // {
       ${config.networking.hostName} =

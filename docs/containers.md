@@ -161,8 +161,8 @@ domains registered in the last 7 days, downloaded from jsDelivr every 24 hours. 
 are `blockListUrls` in `dns-server.nix`. To never block a domain, add it to `allowedDomains`
 there. That list replaces the web interface's allowed list on every start.
 The `homelab.zezura.cc` zone holds the host's own name (its LAN address, such as
-`dcyclops.homelab.zezura.cc`), `dns` (Technitium's), and `proxy`, `technitium` and `nginx`
-(Nginx Proxy Manager's), so the names resolve for every client that uses it. The
+`dcyclops.homelab.zezura.cc`), `dns` (Technitium's), and `proxy` and `technitium`
+(Caddy's), so the names resolve for every client that uses it. The
 records are `records` in `default.nix`, and a name whose container has no LAN address is left
 out. The unit deletes and recreates the zone on every start, so anything added to it in the
 web interface is lost.
@@ -198,8 +198,8 @@ ignored.
 
 - `technitium-certificate` converts the `dns.` one to a PKCS #12 file with no password, which Technitium
   needs, and writes it atomically to `/var/lib/container-data/technitium/dns-tls.pfx`.
-- `proxy-certificate` writes the wildcard's `fullchain.pem` and `privkey.pem`, atomically, to
-  `tls/` in `/var/lib/container-data/proxy/`, for [Nginx Proxy Manager](#nginx-proxy-manager).
+- `proxy-certificate` writes the wildcard's key and full chain as one file, atomically, to
+  `tls/certificate.pem` in `/var/lib/container-data/proxy/`, for [Caddy](#caddy).
 
 Check on the host:
 
@@ -207,46 +207,39 @@ Check on the host:
 sudo systemctl status acme-order-renew-homelab.zezura.cc acme-order-renew-dns.homelab.zezura.cc technitium-certificate proxy-certificate
 ```
 
-## Nginx Proxy Manager
+## Caddy
 
-`modules/containers/proxy/` runs Nginx Proxy Manager on every host, in a container named
-`proxy` at `10.233.0.3`. It's the `services.nginx-proxy-manager` module from the custom
-nixpkgs, left at its defaults apart from the first admin login.
+`modules/containers/proxy/` runs Caddy on every host, in a container named `proxy` at
+`10.233.0.3`. It's the upstream `services.caddy` module, with its data in `/var/lib/proxy`
+in the container. There is no admin web interface, login or password.
 
 | Service | Port |
 | --- | --- |
-| Proxy hosts | 80 and 443, the latter with the [certificate](#certificate) |
-| Admin web interface | 81, plain HTTP |
+| HTTP | 80, redirects every request to HTTPS (308) |
+| HTTPS | 443, TCP only, HTTP/3 is off, with the [certificate](#certificate) |
 
-The admin interface is at `http://172.16.1.101:81/` on dcyclops. Log in as
-`lifepod@homelab.zezura.cc`, because the app logs in by email. The password is
-`nginx-proxy-manager-admin-password` in `secrets/<host>.yaml`, and the app only reads it on
-its first start, when no user exists. Changing the secret later doesn't change the password:
-change it in the web interface first, as in the
-[rotation order](manual-setup.md#service-passwords).
+It's one site, `*.homelab.zezura.cc`, with the host's wildcard certificate:
 
-On a client that uses Technitium for DNS it is also at `http://nginx.homelab.zezura.cc/`.
-
-`nginx-proxy-manager-settings` applies this through the API on every start, as `lifepod`:
-
-| Proxy host | Forwards to |
+| Name | Forwards to |
 | --- | --- |
-| `technitium.homelab.zezura.cc` | `https://10.233.0.2:53443`, Technitium's web interface, which the proxy container's firewall and Technitium's `allowFrom` open |
-| `nginx.homelab.zezura.cc` | `http://127.0.0.1:81`, the admin interface |
+| `technitium.homelab.zezura.cc` | `https://10.233.0.2:53443`, Technitium's web interface, which the proxy container's firewall and Technitium's `allowFrom` open, and which only has a self-signed certificate, so Caddy doesn't verify it |
+| Any other name | Nothing: the connection is aborted with no reply |
 
-Both are HTTPS on port 443 with the host's wildcard certificate, which the unit uploads
-as a custom certificate named `*.homelab.zezura.cc`, reusing it on every run. Port 80
-redirects to it. Until the host has handed the certificate over, they stay plain HTTP on
-port 80, and the unit applies the rest. `nginx-proxy-manager-certificate` runs the unit
-again when the host writes to `tls/`. The default site is `444`, so a request for
-any other name gets no reply. Proxy hosts made in the web interface are left alone, but
-one for either name above is overwritten. The unit needs the secret to be the current
-admin password, like Technitium's, and stops without retrying when the login is rejected.
+A request that matches no certificate, such as one by IP address, fails the TLS handshake.
+
+Caddy reads `tls/certificate.pem` directly and doesn't start until the host has handed it
+over. `caddy-certificate.path` watches `tls/`, and `caddy-certificate` restarts Caddy for each
+new certificate. Caddy's admin API is off, so a config change restarts it too. Access logs go
+to the journal.
+
+To proxy another name, add a `@name host ...` matcher and a `handle` block to the site's
+`extraConfig` in `modules/containers/proxy/default.nix`. For a new name, also add a record to
+`addresses` in `modules/containers/technitium/default.nix`. Then deploy.
 
 Check the logs from the host:
 
 ```bash
-sudo nixos-container run proxy -- journalctl -u nginx-proxy-manager -u nginx-proxy-manager-nginx -u nginx-proxy-manager-prepare -u nginx-proxy-manager-settings -u nginx-proxy-manager-certificate
+sudo nixos-container run proxy -- journalctl -u caddy -u caddy-certificate
 ```
 
 Its only outbound rules are TCP 53443 to Technitium, plus DNS, so it can't reach the

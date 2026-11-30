@@ -68,7 +68,7 @@ just deploy dcyclops
 | [`deploy.md`](docs/deploy.md)                    | What a deploy does, and SSH and signing                   |
 | [`vms.md`](docs/vms.md)                          | Hyper-V VMs: disks, the install ISO, rebuild and compact  |
 | [`networking.md`](docs/networking.md)            | Hyper-V networks, SSH host keys and service addresses     |
-| [`containers.md`](docs/containers.md)            | Container framework, Technitium and Nginx Proxy Manager   |
+| [`containers.md`](docs/containers.md)            | Container framework, Technitium and Caddy                 |
 | [`secrets.md`](docs/secrets.md)                  | Service secrets and login passwords                       |
 | [`packages.md`](docs/packages.md)                | Adding packages, and taking one from stable               |
 | [`checks.md`](docs/checks.md)                    | `just check`, pre-commit checks and the vulnerability scan |

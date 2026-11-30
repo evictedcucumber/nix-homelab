@@ -6,7 +6,6 @@ Nothing secret is in the Nix store as plaintext, and no password is set by hand.
 | --- | --- | --- |
 | `captain` and `riley` login passwords | `users/<name>.hash`, yescrypt, in git | `hashedPassword` in `modules/nixos/common.nix` |
 | Technitium admin password | `secrets/<host>.yaml`, encrypted with sops | sops-nix decrypts it on the host, and a systemd credential carries it into its [container](containers.md#containers) |
-| Nginx Proxy Manager admin password | `secrets/<host>.yaml`, encrypted with sops | As for Technitium, into the [`proxy` container](containers.md#nginx-proxy-manager) |
 | Cloudflare API token | `secrets/<host>.yaml`, encrypted with sops | sops-nix decrypts it on the host, and the [certificate](containers.md#certificate) issuing loads it |
 
 **Keys.** Each host decrypts with its own age key, kept on the host in
@@ -23,11 +22,11 @@ a password, then deploy. The hashes are public, because this repo is, so anyone 
 guess the password offline, and a long random password is the defence. They stay out of
 sops so that a fresh install can log in before it has its host key.
 
-**Service secrets.** `just secrets-init <host>` asks twice for each password and for the
-Cloudflare API token below, then creates
+**Service secrets.** `just secrets-init <host>` asks twice for the Technitium admin password and
+for the Cloudflare API token below, then creates
 `secrets/<host>.yaml` encrypted for the admin key only, and never replaces a file. Edit or read it with
-`sops`. Technitium's and Nginx Proxy Manager's passwords are set on their first start only, so
-changing them needs the [rotation order](manual-setup.md#service-passwords). No decrypted file belongs in the repo,
+`sops`. Technitium's password is set on its first start only, so
+changing it needs the [rotation order](manual-setup.md#service-passwords). No decrypted file belongs in the repo,
 and `.gitignore` blocks the usual names (`*.dec`, `*.decrypted`, `keys.txt`).
 
 **Cloudflare API token.** The key is `cloudflare-dns-api-token`, the bare token on one line.
@@ -48,8 +47,8 @@ change the value with sops and deploy.
 `secrets/<host>.yaml` if it exists. It refuses if the key file exists. Commit both files
 once.
 
-**After a reinstall.** The new install has no key yet, so its Technitium and Nginx Proxy Manager containers fail
-and restart until you push it. `just secrets-push <host>` pins the host's SSH key after you
+**After a reinstall.** The new install has no key yet, so its Technitium container fails
+and restarts until you push it. `just secrets-push <host>` pins the host's SSH key after you
 check its fingerprint on the host's console (see
 [SSH host keys](networking.md#ssh-host-keys)), decrypts the host's age key with the admin
 key and copies it to the host, using one sudo prompt. The key only goes through pipes and
