@@ -107,5 +107,6 @@ catch
 }
 finally
 {
-    Remove-Item -LiteralPath $workDir -Recurse -Force
+    # No -Force: it clears file attributes first, which the locked folder doesn't allow.
+    Remove-Item -LiteralPath $workDir -Recurse
 }
