@@ -113,6 +113,12 @@ function Set-WslFirewallRule
     }
 }
 
+# Disable must remove the rule even when no adapter is found.
+if ($Action -eq 'Disable' -and -not $SkipWsl)
+{
+    Set-WslFirewallRule
+}
+
 $adapters = [System.Collections.Generic.List[object]]::new()
 
 foreach ($name in $SwitchName)
@@ -153,7 +159,7 @@ $adapters |
     Sort-Object -Property ifIndex -Unique |
     ForEach-Object { Set-Forwarding -Adapter $_ }
 
-if (-not $SkipWsl)
+if ($Action -eq 'Enable' -and -not $SkipWsl)
 {
     Set-WslFirewallRule
 }
