@@ -20,7 +20,8 @@ let
   validAddress =
     a:
     let
-      match = if a == null then null else builtins.match "${lib.escapeRegex prefix}\\.([0-9]{1,3})" a;
+      match =
+        if a == null then null else builtins.match "${lib.escapeRegex prefix}\\.([1-9][0-9]{0,2})" a;
       octet = lib.toInt (lib.head match);
     in
     match != null && octet >= 2 && octet <= 254;
@@ -30,9 +31,7 @@ let
   frameworkFlags =
     name: c:
     [ ownershipFlag ]
-    ++ lib.optional (
-      c.dataDir != null && c.privateUsers != "no"
-    ) "--bind=${import ./host-dir.nix name}:${c.dataDir}:owneridmap"
+    ++ lib.optional (c.dataDir != null) "--bind=${import ./host-dir.nix name}:${c.dataDir}:owneridmap"
     ++ map (id: "--load-credential=${id}:${host.sops.secrets.${id}.path}") c.credentials;
 
   # Each option a container could use to regain host privileges, with whether it is left alone.
@@ -132,7 +131,7 @@ in
   options.containers = lib.mkOption {
     type = lib.types.attrsOf (
       lib.types.submodule (
-        { name, config, ... }:
+        { name, ... }:
         let
           # The DNS container resolves through its own server, in plain DNS.
           overTls = dns != null && name != dns;
@@ -148,8 +147,6 @@ in
 
             config = {
               imports = [ ../guest/base.nix ];
-
-              container.address = config.localAddress;
 
               networking = {
                 # With the hostName NixOS sets from the attribute name, this makes <service>.<domain>.

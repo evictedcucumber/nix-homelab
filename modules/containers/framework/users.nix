@@ -29,9 +29,8 @@ in
           };
 
           config = {
-            # Only with a user namespace, which nspawn requires for owneridmap.
             extraFlags = lib.optional (
-              config.dataDir != null && config.privateUsers != "no"
+              config.dataDir != null
             ) "--bind=${hostDir name}:${config.dataDir}:owneridmap";
 
             config = {

@@ -8,6 +8,8 @@ let
   numbers = lib.mapAttrsToList (_: c: c.lan.hostNumber) withNumber;
   duplicates = lib.unique (lib.filter (n: lib.count (m: m == n) numbers > 1) numbers);
 
+  ports = lib.concatMap (c: c.lan.ports) (lib.attrValues config.containers);
+
   privateRanges = "{ 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 }";
 
   exposed = lib.filterAttrs (_: c: c.lan.address != null && c.localAddress != null) config.containers;
@@ -106,8 +108,6 @@ in
               description = "What the address forwards to the container, and only to clients on private ranges.";
             };
           };
-
-          config.config.container.lanAddress = config.lan.address;
         }
       )
     );
@@ -122,17 +122,23 @@ in
 
       assertions = [
         {
-          assertion = duplicates == [ ];
-          message = "Containers share lan.hostNumber ${lib.concatMapStringsSep ", " toString duplicates}.";
-        }
-        {
           assertion = !lib.any (n: n == config.lan.hostNumber || n == config.lan.gateway) numbers;
           message = "A container's lan.hostNumber is the host's own or the gateway's last octet (${toString config.lan.hostNumber}, ${toString config.lan.gateway}).";
         }
       ];
     })
     {
-      assertions = lib.mapAttrsToList (name: c: {
+      assertions = [
+        {
+          assertion = duplicates == [ ];
+          message = "Containers share lan.hostNumber ${lib.concatMapStringsSep ", " toString duplicates}.";
+        }
+        {
+          assertion = lib.all (p: p.protocols != [ ] && lib.allUnique p.protocols) ports;
+          message = "Each containers.<name>.lan.ports entry needs at least one protocol, with none repeated.";
+        }
+      ]
+      ++ lib.mapAttrsToList (name: c: {
         assertion = lib.any (interface: lib.any (a: a.address == c.lan.address) interface.ipv4.addresses) (
           lib.attrValues config.networking.interfaces
         );
