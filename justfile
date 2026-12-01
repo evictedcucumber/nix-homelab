@@ -71,8 +71,8 @@ iso host out=iso_dir:
     nix build .#{{ host }}-iso --out-link result-{{ host }}-iso
     dir="{{ out }}"; dir="${dir:-$({{ downloads }})}" && install -D -m 644 result-{{ host }}-iso/iso/*.iso "$dir/{{ host }}-nix-auto.iso"
 
-# Manage a Hyper-V VM after a UAC prompt: create, rebuild or destroy dcyclops or dev, compact dcyclops, or enable or disable forwarding
-[arg("action", pattern="create|rebuild|destroy|compact|forwarding")]
+# Manage a Hyper-V VM after a UAC prompt: create, rebuild or destroy dcyclops or dev, compact or re-apply the internet allowlist of dcyclops, or enable or disable forwarding
+[arg("action", pattern="create|rebuild|destroy|compact|allowlist|forwarding")]
 vm action *args:
     @{{ just_executable() }} iso_dir="{{ iso_dir }}" ssh_user="{{ ssh_user }}" ssh_key="{{ ssh_key }}" pwsh="{{ pwsh }}" _vm-{{ action }} {{ args }}
 
@@ -191,6 +191,12 @@ _vm-compact host: _known-hosts-dir
     @echo "Type {{ ssh_user }}'s sudo password on {{ host }}; nothing is shown while you do" >&2
     address=$(scripts/deploy.sh address {{ host }}) && ssh -t $NIX_SSHOPTS "{{ ssh_user }}@$address" sudo fstrim --all --verbose
     {{ elevated }} "$(wslpath -wa scripts/hyper-v/create-nix-vm.ps1)" -VM {{ host }} -Compact
+
+# Re-resolve and re-apply a VM's internet allowlist, without restarting or reinstalling it
+[arg("host", pattern="dcyclops")]
+[private]
+_vm-allowlist host:
+    {{ elevated }} "$(wslpath -wa scripts/hyper-v/create-nix-vm.ps1)" -VM {{ host }} -Allowlist
 
 # Enabling needs a re-run after a WSL restart
 [arg("action", pattern="enable|disable")]

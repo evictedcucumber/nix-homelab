@@ -109,6 +109,12 @@
     A checkpoint's parent disks are left alone, since changing one breaks the
     chain.
 
+.PARAMETER Allowlist
+    Resolve the internet allowlist again and reapply the port ACLs of an existing
+    VM that has an internet limit. Nothing else is changed and the VM may keep
+    running. Cannot be combined with -Destroy, -Compact, -Rebuild or -Reinstall.
+    Needs no -IsoPath.
+
 .PARAMETER Start
     Start the VM after it has been configured, if it is not already running.
     After an install, also waits for it, detaches the ISO and restarts the VM.
@@ -128,6 +134,11 @@
     .\create-nix-vm.ps1 -VM dcyclops -Compact
 
     Shrink dcyclops's disk files after trimming in the guest.
+
+.EXAMPLE
+    .\create-nix-vm.ps1 -VM dcyclops -Allowlist
+
+    Refresh the addresses dcyclops may reach on the internet.
 
 .NOTES
     Run in an elevated PowerShell 7 session (Administrator).
@@ -151,15 +162,26 @@ param(
 
     [switch]$Compact,
 
+    [switch]$Allowlist,
+
     [switch]$Start
 )
 
 $ErrorActionPreference = "Stop"
 
-$actions = @('Destroy', 'Compact', 'Rebuild', 'Reinstall') | Where-Object { $PSBoundParameters[$_] }
+$actions = @('Destroy', 'Compact', 'Allowlist', 'Rebuild', 'Reinstall') | Where-Object { $PSBoundParameters[$_] }
 if ($actions.Count -gt 1)
 {
-    throw "-$($actions -join ', -') cannot be combined. Use only one of -Destroy, -Compact, -Rebuild and -Reinstall."
+    throw "-$($actions -join ', -') cannot be combined. Use only one of -Destroy, -Compact, -Allowlist, -Rebuild and -Reinstall."
+}
+
+if ($Allowlist)
+{
+    $ignored = 'Start', 'Force', 'IsoPath' | Where-Object { $PSBoundParameters.ContainsKey($_) }
+    if ($ignored)
+    {
+        throw "-Allowlist only refreshes the port ACLs and cannot be combined with -$($ignored -join ', -')."
+    }
 }
 
 # ---------------------------------------------------------------------
@@ -278,6 +300,119 @@ $DataVHDPaths = @(
 )
 
 # ---------------------------------------------------------------------
+# Internet Allowlist
+# ---------------------------------------------------------------------
+
+# Resolves every name up front, so a failed lookup throws before anything is changed.
+function Resolve-LabInternetAllowlist
+{
+    $allowed = foreach ($entry in $InternetAllowlist)
+    {
+        foreach ($remote in $entry.Remote)
+        {
+            $addresses = @(
+                if ($remote -as [ipaddress]) { $remote }
+                else
+                {
+                    Resolve-DnsName -Name $remote -Type A -Server $AllowlistResolver -DnsOnly |
+                        Where-Object { $_.Type -eq 'A' } |
+                        ForEach-Object { $_.IPAddress }
+                }
+            )
+            if ($addresses.Count -eq 0)
+            {
+                throw "'$remote' has no IPv4 address, so the allowlist for '$Name' was left unchanged."
+            }
+
+            foreach ($address in $addresses)
+            {
+                [pscustomobject]@{ Address = $address; Protocol = $entry.Protocol; Port = $entry.Port }
+            }
+        }
+    }
+    @($allowed | Sort-Object -Property Address, Protocol, Port -Unique)
+}
+
+# Host firewall rules don't see traffic WinNAT forwards, so the VM's switch port filters it.
+# If anything fails after the old rules are removed, the port is left denying everything.
+function Set-LabInternetAllowlist
+{
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param(
+        [Parameter(Mandatory)] $Adapter,
+        [Parameter(Mandatory)] $Allowed
+    )
+
+    if (-not $PSCmdlet.ShouldProcess($Name, "Allow only private ranges and $($Allowed.Count) internet endpoints"))
+    {
+        return
+    }
+
+    # The highest weight is checked first and the first match wins. Port ACLs have no implicit
+    # deny, so the deny-alls at weights 1 (inbound) and 2 (outbound) stay in place and only
+    # the rules above them are replaced.
+    $denyAll = @{ Inbound = 1; Outbound = 2 }
+    function Set-DenyAllAcl
+    {
+        $existing = @(Get-VMNetworkAdapterExtendedAcl -VMNetworkAdapter $Adapter)
+        foreach ($direction in $denyAll.Keys)
+        {
+            $weight = $denyAll[$direction]
+            if (-not ($existing | Where-Object { $_.Action -eq 'Deny' -and $_.Direction -eq $direction -and $_.Weight -eq $weight }))
+            {
+                Add-VMNetworkAdapterExtendedAcl -VMNetworkAdapter $Adapter -Action Deny -Direction $direction -Weight $weight
+            }
+        }
+    }
+
+    function Remove-AllowAcl
+    {
+        Get-VMNetworkAdapterExtendedAcl -VMNetworkAdapter $Adapter |
+            Where-Object { $_.Weight -gt 2 } |
+            Remove-VMNetworkAdapterExtendedAcl
+    }
+
+    Write-Host "Setting the port ACLs of VM '$Name'..." -ForegroundColor Cyan
+    try
+    {
+        Set-DenyAllAcl
+        Remove-AllowAcl
+
+        $weight = 3
+        foreach ($range in $PrivateRanges)
+        {
+            foreach ($direction in 'Inbound', 'Outbound')
+            {
+                Add-VMNetworkAdapterExtendedAcl -VMNetworkAdapter $Adapter -Action Allow -Direction $direction `
+                    -RemoteIPAddress $range -Weight ($weight++)
+            }
+        }
+
+        foreach ($rule in $Allowed)
+        {
+            Add-VMNetworkAdapterExtendedAcl -VMNetworkAdapter $Adapter -Action Allow -Direction Outbound `
+                -RemoteIPAddress $rule.Address -Protocol $rule.Protocol -RemotePort $rule.Port `
+                -Stateful $true -IdleSessionTimeout 3600 -Weight ($weight++)
+            Write-Host "  Allowed $($rule.Protocol) $($rule.Address):$($rule.Port)"
+        }
+    }
+    catch
+    {
+        $failure = $_.Exception.Message
+        try
+        {
+            Remove-AllowAcl
+            Set-DenyAllAcl
+        }
+        catch
+        {
+            throw "Setting the port ACLs of '$Name' failed ($failure), and so did denying all traffic ($($_.Exception.Message)). The VM has NO reliable ACLs: do not start it. Remove it and run this again."
+        }
+        throw "Setting the port ACLs of '$Name' failed ($failure). The port now denies all traffic; run this again before relying on the VM."
+    }
+}
+
+# ---------------------------------------------------------------------
 # Removal  (ephemeral VMs only)
 # ---------------------------------------------------------------------
 
@@ -376,6 +511,26 @@ if ($Destroy)
     return
 }
 
+if ($Allowlist)
+{
+    if (-not $VMConfig.LimitInternet)
+    {
+        throw "-Allowlist needs a VM with an internet limit, and '$VM' has none."
+    }
+
+    if (-not (Get-LabVM))
+    {
+        throw "VM '$Name' does not exist."
+    }
+
+    $allowedEndpoints = Resolve-LabInternetAllowlist
+    foreach ($labAdapter in Get-VMNetworkAdapter -VM (Get-LabVM))
+    {
+        Set-LabInternetAllowlist -Adapter $labAdapter -Allowed $allowedEndpoints
+    }
+    return
+}
+
 if ($Compact)
 {
     $existingVm = Get-LabVM
@@ -441,7 +596,7 @@ if ($Compact)
 
 if (-not $IsoPath)
 {
-    throw "-IsoPath is required unless -Destroy or -Compact is given."
+    throw "-IsoPath is required unless -Destroy, -Compact or -Allowlist is given."
 }
 
 # VMMS attaches ISOs as the computer account, which cannot read network shares.
@@ -670,6 +825,12 @@ Initialize-LabNat
 # Rebuild: tear down so the create path starts fresh
 # ---------------------------------------------------------------------
 
+# Resolved before anything is removed, so a failed lookup cannot leave a rebuilt VM without ACLs.
+if ($VMConfig.LimitInternet)
+{
+    $allowedEndpoints = Resolve-LabInternetAllowlist
+}
+
 if ($Rebuild)
 {
     Remove-LabVM
@@ -740,6 +901,15 @@ if (-not $currentVm)
                 -VM (Get-LabVM) `
                 -SnapshotFileLocation $VMRoot `
                 -SmartPagingFilePath $VMRoot
+
+            # Limited before anything else can fail, so a failure removes the VM instead of leaving it open.
+            if ($VMConfig.LimitInternet)
+            {
+                foreach ($labAdapter in Get-VMNetworkAdapter -VM (Get-LabVM))
+                {
+                    Set-LabInternetAllowlist -Adapter $labAdapter -Allowed $allowedEndpoints
+                }
+            }
 
             $vmIsNew = $true
         }
@@ -1038,78 +1208,14 @@ if ($adapter -and $adapter.SwitchName -ne $SwitchName)
 # Internet Allowlist
 # ---------------------------------------------------------------------
 
-# Host firewall rules don't see traffic WinNAT forwards, so the VM's switch port filters it.
-function Set-LabInternetAllowlist
-{
-    [CmdletBinding(SupportsShouldProcess = $true)]
-    param([Parameter(Mandatory)] $Adapter)
-
-    # Resolve every name before touching the old rules, so a failed lookup leaves them in place.
-    $allowed = foreach ($entry in $InternetAllowlist)
-    {
-        foreach ($remote in $entry.Remote)
-        {
-            $addresses = @(
-                if ($remote -as [ipaddress]) { $remote }
-                else
-                {
-                    Resolve-DnsName -Name $remote -Type A -Server $AllowlistResolver -DnsOnly |
-                        Where-Object { $_.Type -eq 'A' } |
-                        ForEach-Object { $_.IPAddress }
-                }
-            )
-            if ($addresses.Count -eq 0)
-            {
-                throw "'$remote' has no IPv4 address, so the allowlist for '$Name' was left unchanged."
-            }
-
-            foreach ($address in $addresses)
-            {
-                [pscustomobject]@{ Address = $address; Protocol = $entry.Protocol; Port = $entry.Port }
-            }
-        }
-    }
-    $allowed = @($allowed | Sort-Object -Property Address, Protocol, Port -Unique)
-
-    if (-not $PSCmdlet.ShouldProcess($Name, "Allow only private ranges and $($allowed.Count) internet endpoints"))
-    {
-        return
-    }
-
-    Write-Host "Setting the port ACLs of VM '$Name'..." -ForegroundColor Cyan
-    Get-VMNetworkAdapterExtendedAcl -VMNetworkAdapter $Adapter | Remove-VMNetworkAdapterExtendedAcl
-
-    # The highest weight is checked first and the first match wins. Port ACLs have no implicit
-    # deny, so the lowest weights deny everything.
-    $weight = 1
-    foreach ($direction in 'Inbound', 'Outbound')
-    {
-        Add-VMNetworkAdapterExtendedAcl -VMNetworkAdapter $Adapter -Action Deny -Direction $direction -Weight ($weight++)
-    }
-
-    foreach ($range in $PrivateRanges)
-    {
-        foreach ($direction in 'Inbound', 'Outbound')
-        {
-            Add-VMNetworkAdapterExtendedAcl -VMNetworkAdapter $Adapter -Action Allow -Direction $direction `
-                -RemoteIPAddress $range -Weight ($weight++)
-        }
-    }
-
-    foreach ($rule in $allowed)
-    {
-        Add-VMNetworkAdapterExtendedAcl -VMNetworkAdapter $Adapter -Action Allow -Direction Outbound `
-            -RemoteIPAddress $rule.Address -Protocol $rule.Protocol -RemotePort $rule.Port `
-            -Stateful $true -IdleSessionTimeout 3600 -Weight ($weight++)
-        Write-Host "  Allowed $($rule.Protocol) $($rule.Address):$($rule.Port)"
-    }
-}
-
 foreach ($labAdapter in Get-VMNetworkAdapter -VM (Get-LabVM) -ErrorAction SilentlyContinue)
 {
     if ($VMConfig.LimitInternet)
     {
-        Set-LabInternetAllowlist -Adapter $labAdapter
+        if (-not $vmIsNew)
+        {
+            Set-LabInternetAllowlist -Adapter $labAdapter -Allowed $allowedEndpoints
+        }
     }
     elseif ($PSCmdlet.ShouldProcess($Name, "Remove port ACLs"))
     {
@@ -1237,7 +1343,8 @@ if ($Start)
 
             if ((Get-LabVM).State -ne 'Off')
             {
-                Write-Warning "The install did not finish within 30 minutes. The ISO is STILL ATTACHED to '$Name' and would reinstall and wipe every disk on a boot fallthrough. Detach it with: Set-VMDvdDrive -VMName '$Name' -Path `$null (or in Hyper-V Manager: Settings > DVD Drive > None)."
+                Get-VMDvdDrive -VM (Get-LabVM) | Set-VMDvdDrive -Path $null
+                throw "The install did not finish within 30 minutes. The ISO was detached from '$Name', which may be half installed. Check it, then run this again with -Reinstall."
             }
             else
             {
@@ -1261,5 +1368,5 @@ if ($Start)
 
 if ($applyIso -and -not $Start)
 {
-    Write-Warning "The ISO stays attached to '$Name' (it wipes every disk on boot). After the install, detach it with: Set-VMDvdDrive -VMName '$Name' -Path `$null"
+    Write-Warning "The ISO stays attached to '$Name' (it wipes every disk on boot). After the install, detach it with: Get-VM | Where-Object Name -eq '$($Name -replace "'", "''")' | Get-VMDvdDrive | Set-VMDvdDrive -Path `$null"
 }
