@@ -28,6 +28,9 @@ let
         exit 0
       fi
 
+      # Leftovers from a run that was killed before its trap ran.
+      rm -f -- ${hostDir}/.certificate.*
+
       # Copies a file to the container, staged in the same file system so the rename is atomic.
       tmp=
       trap '[[ -z $tmp ]] || rm -f -- "$tmp"' EXIT
@@ -35,7 +38,7 @@ let
         tmp=$(mktemp ${hostDir}/.certificate.XXXXXX)
         # mktemp leaves it 0600. Chown last: changing the mode of a file root doesn't own needs CAP_FOWNER.
         cp -- "$1" "$tmp"
-        chown -- ${container}:${container} "$tmp"
+        chown -h -- ${container}:${container} "$tmp"
         mv -- "$tmp" "$2"
         tmp=
       }
@@ -53,11 +56,18 @@ in
     wantedBy = [ "multi-user.target" ];
     # The container's start creates the directory.
     after = [ "container@${container}.service" ];
-    unitConfig.RequiresMountsFor = hostDir;
+    unitConfig = {
+      RequiresMountsFor = hostDir;
+      StartLimitIntervalSec = 600;
+      StartLimitBurst = 10;
+    };
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
       ExecStart = lib.getExe script;
+      # The container's data directory may not exist yet.
+      Restart = "on-failure";
+      RestartSec = 30;
       # Root, as only root can enter the data directories, with just the rights to reach the
       # container's directory and hand it the files.
       CapabilityBoundingSet = [
