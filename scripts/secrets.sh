@@ -61,7 +61,7 @@ find_known_hosts() {
 read_pin() {
     pinned=
     [ -f "$known_hosts" ] || return 0
-    pinned=$(ssh-keygen -F "$addr" -f "$known_hosts" | awk '$1 !~ /^#/ && $2 == "ssh-ed25519" { print $2, $3; exit }')
+    pinned=$(ssh-keygen -F "$addr" -f "$known_hosts" | awk '$1 !~ /^#/ && $2 == "ssh-ed25519" { print $2, $3; exit }' || true)
 }
 
 # Sets host_recipient to the recipient commented "host" in .sops.yaml, or empty if there is none.
