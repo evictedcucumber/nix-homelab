@@ -5,8 +5,8 @@
 set -uo pipefail
 
 age_key='AGE-SECRET''-KEY-'
-# PEM or OpenSSH private keys, and Nix signing secrets (a name, then 64 bytes in base64).
-other_keys='-----BEGIN [A-Z ]*PRIVATE KEY-----|^[A-Za-z0-9._-]+:[A-Za-z0-9+/]{86}==$'
+# PEM, OpenSSH or PGP private keys, and Nix signing secrets (a name, then 64 bytes in base64).
+other_keys='-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----|^[A-Za-z0-9._-]+:[A-Za-z0-9+/]{86}==$'
 status=0
 
 fail() {
@@ -15,7 +15,14 @@ fail() {
 }
 
 for path in "$@"; do
-    content=$(git show ":$path" 2> /dev/null) || continue
+    content=$(git show ":$path" 2> /dev/null) || {
+        fail "$path: cannot read its staged content"
+        continue
+    }
+
+    if [[ $path =~ (^|/)secrets/ && ! $path =~ \.yaml$ ]]; then
+        fail "$path is under secrets/ but isn't a *.yaml file: only sops-encrypted YAML belongs there"
+    fi
 
     if [[ $path =~ (^|/)secrets/[^/]+\.yaml$ ]]; then
         if ! grep -q '^sops:' <<< "$content"; then
