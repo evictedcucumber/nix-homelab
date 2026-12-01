@@ -148,7 +148,29 @@ in
       RequiresMountsFor = "/srv/media";
       ConditionPathIsMountPoint = "/srv/media";
     };
-    serviceConfig.Type = "oneshot";
+    serviceConfig = {
+      Type = "oneshot";
+      # FSETID keeps the setgid bit, as root isn't in the media group. RestrictSUIDSGID would
+      # block setting it.
+      CapabilityBoundingSet = "CAP_CHOWN CAP_FSETID";
+      NoNewPrivileges = true;
+      ProtectSystem = "strict";
+      ReadWritePaths = "/srv/media";
+      ProtectHome = true;
+      PrivateTmp = true;
+      PrivateDevices = true;
+      PrivateNetwork = true;
+      RestrictAddressFamilies = "AF_UNIX";
+      SystemCallArchitectures = "native";
+      SystemCallFilter = "@system-service";
+      MemoryDenyWriteExecute = true;
+      LockPersonality = true;
+      RestrictNamespaces = true;
+      RestrictRealtime = true;
+      ProtectKernelTunables = true;
+      ProtectKernelModules = true;
+      ProtectControlGroups = true;
+    };
     script = "chown root:media /srv/media && chmod 2775 /srv/media";
   };
 
@@ -163,7 +185,20 @@ in
       DefaultDependencies = false;
       ConditionPathIsMountPoint = "!/srv/media";
     };
-    serviceConfig.Type = "oneshot";
+    # No read-only system or private /tmp: it writes to / and runs before /tmp is mounted.
+    serviceConfig = {
+      Type = "oneshot";
+      CapabilityBoundingSet = "CAP_LINUX_IMMUTABLE";
+      NoNewPrivileges = true;
+      RestrictAddressFamilies = "AF_UNIX";
+      SystemCallArchitectures = "native";
+      SystemCallFilter = "@system-service";
+      MemoryDenyWriteExecute = true;
+      LockPersonality = true;
+      RestrictNamespaces = true;
+      RestrictRealtime = true;
+      RestrictSUIDSGID = true;
+    };
     script = "mkdir -p /srv/media && ${pkgs.e2fsprogs}/bin/chattr +i /srv/media";
   };
 
