@@ -55,7 +55,9 @@ in
           chain input {
             type filter hook input priority filter - 1; policy accept;
 
-            tcp dport 22 ct state new add @new_connections { ip saddr limit rate over 30/minute } drop
+            tcp dport { ${
+              lib.concatMapStringsSep ", " toString config.services.openssh.ports
+            } } ct state new add @new_connections { ip saddr limit rate over 30/minute } drop
           }
         '';
       };
