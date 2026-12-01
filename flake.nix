@@ -129,6 +129,7 @@
               pkgs.mkpasswd
               pkgs.nixd
               pkgs.nixos-rebuild
+              pkgs.openssl
               pkgs.sops
               pkgs.vulnix
               pkgs.yq-go

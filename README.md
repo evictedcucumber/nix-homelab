@@ -41,6 +41,7 @@ Run `just` to list the recipes:
 | `just deploy <host>`                   | Build and activate, offering a needed reboot |
 | `just deploy-test <host>`              | Same, but revert on the host's next reboot   |
 | `just reboot <host>`                   | Reboot the host, after a `sudo` prompt       |
+| `just status`                          | Check each host's SSH, drift, failed units and certificate |
 | `just iso <vm> [dir]`                  | Build a VM's unattended-install ISO † |
 | `just vm create <vm> [flags]`          | Build a VM's ISO, then create and start it † |
 | `just vm rebuild <vm>`                 | Recreate `dcyclops` or `dev` from a new ISO † |

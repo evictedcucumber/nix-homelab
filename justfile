@@ -65,6 +65,10 @@ deploy-test host: _known-hosts-dir
 reboot host: _known-hosts-dir
     address=$(scripts/deploy.sh address {{ host }}) && ssh -t $NIX_SSHOPTS "{{ ssh_user }}@$address" sudo systemctl reboot --when=+2s
 
+# Show each host's SSH reachability, drift from the repo, failed units and certificate days left; exit 1 if one is unreachable or has failed units
+status: _known-hosts-dir
+    scripts/status.sh
+
 # Build a VM's unattended-install ISO into out, by default Windows Downloads; booting it wipes the VM's disk
 [arg("host", pattern="[a-z][a-z0-9-]*")]
 iso host out=iso_dir:

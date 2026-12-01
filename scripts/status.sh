@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# status.sh
+# Shows each host's SSH reachability, whether it runs what the repo evaluates to, its failed
+# systemd units, and the days left on the certificate its proxy serves. Read-only. Exits 1 if a
+# managed host is unreachable or has failed units. Needs openssl.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+user=${DEPLOY_USER:-captain}
+: "${NIX_SSHOPTS:?run this through just, which sets it}"
+
+# The domain, then the proxy's address if the host runs one.
+# shellcheck disable=SC2016
+host_info='c: "${c.networking.domain} ${toString (c.containers.proxy.lan.address or null)}\n"'
+
+certificate_days() {
+    local domain=$1 address=$2 end
+    end=$(timeout 10 openssl s_client -connect "$address:443" -servername "status.$domain" < /dev/null 2> /dev/null |
+        openssl x509 -noout -enddate 2> /dev/null) || {
+        echo "unreachable"
+        return
+    }
+    echo "$((($(date -d "${end#notAfter=}" +%s) - $(date +%s)) / 86400)) days left"
+}
+
+check_host() {
+    local host=$1 address out err domain proxy_address expected running units
+    address=$(scripts/deploy.sh address "$host" 2> /dev/null) || {
+        echo "  ssh:         not managed (no address, or SSH is off)"
+        return 0
+    }
+    err=$(mktemp)
+    # shellcheck disable=SC2086,SC2029
+    out=$(ssh -n -o BatchMode=yes -o ConnectTimeout=5 $NIX_SSHOPTS -- "$user@$address" \
+        "readlink -f /run/current-system; systemctl --failed --plain --no-legend | awk '{print \$1}'" 2> "$err") || {
+        echo "  ssh:         unreachable ($(tail -n 1 "$err"))"
+        rm -f -- "$err"
+        return 1
+    }
+    rm -f -- "$err"
+    echo "  ssh:         reachable"
+
+    running=$(head -n 1 <<< "$out")
+    units=$(tail -n +2 <<< "$out" | paste -sd ' ')
+    if expected=$(nix eval --raw ".#nixosConfigurations.$host.config.system.build.toplevel.outPath" 2> /dev/null); then
+        if [ "$running" = "$expected" ]; then
+            echo "  system:      matches the repo"
+        else
+            echo "  system:      differs from the repo"
+        fi
+    else
+        echo "  system:      could not evaluate the repo"
+    fi
+
+    if [ -n "$units" ]; then
+        echo "  failed:      $units"
+    else
+        echo "  failed:      none"
+    fi
+
+    read -r domain proxy_address < <(nix eval --raw ".#nixosConfigurations.$host.config" --apply "$host_info")
+    if [ -n "$proxy_address" ]; then
+        echo "  certificate: $(certificate_days "$domain" "$proxy_address")"
+    fi
+    [ -z "$units" ]
+}
+
+status=0
+while read -r host; do
+    echo "$host"
+    check_host "$host" || status=1
+done < <(nix eval --raw .#nixosConfigurations --apply 'c: builtins.concatStringsSep "\n" (builtins.attrNames c) + "\n"')
+exit "$status"
