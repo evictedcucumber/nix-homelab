@@ -136,7 +136,7 @@ in
   ''}";
 
   # Members can write to it without sudo, and new files keep the group.
-  # The gid is pinned because files on the array outlive reinstalls.
+  # Pinned so the group's id stays the same across hosts and reinstalls.
   users.groups.media = {
     gid = 1500;
     members = import ./login-users.nix;
