@@ -26,7 +26,7 @@ Run `just` to list the recipes:
 
 | Recipe                                 | What it does                                 |
 | -------------------------------------- | -------------------------------------------- |
-| `just fmt`                             | Format and lint with nixfmt, deadnix, statix |
+| `just fmt`                             | Run every formatter and linter in `treefmt.nix` |
 | `just pre-commit`                      | Run the pre-commit checks on every file      |
 | `just check`                           | Run `nix flake check`                        |
 | `just update [input]`                  | Update flake inputs                          |
@@ -45,7 +45,8 @@ Run `just` to list the recipes:
 | `just vm create <vm> [flags]`          | Build a VM's ISO, then create and start it † |
 | `just vm rebuild <vm>`                 | Recreate `dcyclops` or `dev` from a new ISO † |
 | `just vm destroy <vm>`                 | Remove `dcyclops` or `dev` with its disks and ISO † |
-| `just vm compact <vm>`                 | Trim a VM, then shrink its VHDX files † |
+| `just vm compact dcyclops`             | Trim the VM, then shrink its VHDX files † |
+| `just vm allowlist dcyclops`           | Re-resolve and reapply the VM's internet allowlist † |
 | `just vm forwarding <enable\|disable>` | Turn Windows forwarding to the VM networks on or off † |
 | `just clean`                           | Remove `result` links                        |
 

@@ -12,11 +12,14 @@ A checklist for a new Hyper-V VM, here called `<name>`. Grep for an existing hos
 4. `justfile`: add the name to the `pattern=` of `_vm-create` and `_vm-compact`, and of
    `_vm-rebuild` and `_vm-destroy` if the host is throwaway.
 5. `scripts/hyper-v/create-nix-vm.ps1`: add the name to the `ValidateSet` and to the
-   `$VMConfigs` table (switch, host IP, subnet, disk sizes, `Ephemeral`). If the disk sizes
+   `$VMConfigs` table (`Name`, switch, host IP, subnet, disk sizes, `Ephemeral`, and
+   `LimitInternet` for an allowlisted VM: without it the VM gets no egress ACLs). If the disk sizes
    differ from the other hosts', set `hyperv.diskGiB` to match. If it is a new switch, add
    its `vEthernet (<switch>)` adapter to `$LabAdapterAliases`.
 6. `scripts/hyper-v/interface-forwarding.ps1`: if it is a new switch, add it to the
    `$SwitchName` default and its subnet to `$LabSubnets`.
 7. [networking.md](networking.md) and [hosts.md](hosts.md#machines): add the host to the
    tables.
-8. Install and deploy as in [`manual-setup.md`](manual-setup.md#install-a-vm).
+8. `dev` takes `dcyclops`'s configuration (`vmDev` in `flake.nix`, as `specialArgs.dcyclops`),
+   so renaming or removing `dcyclops` affects `dev`.
+9. Install and deploy as in [`manual-setup.md`](manual-setup.md#install-a-vm).

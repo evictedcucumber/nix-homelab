@@ -1,8 +1,8 @@
 # Networking
 
-| Network         | Host                 | Path                                       |
-| --------------- | -------------------- | ------------------------------------------ |
-| `172.16.1.0/24` | dcyclops (dev, `.2`) | Hyper-V **NixHomelabDev** internal vSwitch |
+| Network         | Hosts                                | Path                                       |
+| --------------- | ------------------------------------ | ------------------------------------------ |
+| `172.16.1.0/24` | `dcyclops` (`.2`), `dev` (`.254`)    | Hyper-V **NixHomelabDev** internal vSwitch |
 
 The VMs sit behind `NixHomelabNAT` on `172.16.0.0/16`, which
 `just vm create` creates if it's missing. The Debian lab stays on `10.0.1.0/24` and
@@ -18,8 +18,9 @@ networking misbehaves with both in place, check `Get-NetNat` first. `just vm cre
 also stops if another adapter has an address in `172.16.0.0/16`, because Windows picks
 the WSL and Default Switch subnets from the same private range.
 
-Nothing here changes NixOS-WSL itself. Its default route already goes through Windows,
-so it needs no routes of its own. `just` uses addresses directly, so it needs no
+Nothing here changes NixOS-WSL itself, apart from a Hyper-V firewall rule that
+`just vm forwarding enable` adds to block inbound connections to WSL from the lab subnets.
+Its default route already goes through Windows, so it needs no routes of its own. `just` uses addresses directly, so it needs no
 SSH config. Builds only add to the control node's Nix store, and every deploy activates
 on its target.
 
@@ -44,11 +45,16 @@ which VMs are limited.
 
 Only outbound connections to them are allowed, and the replies. Nothing from the internet can
 open a connection to it. Everything to and from `10.0.0.0/8`, `172.16.0.0/12` and
-`192.168.0.0/16` is allowed, so WSL and the LAN can still reach it.
+`192.168.0.0/16` is allowed, so WSL and the LAN can still reach it. The same goes the other
+way: a limited VM can reach every private range, including the Windows host, the LAN and,
+unless the forwarding rule above blocks it, WSL. Whether WSL is really unreachable hasn't been
+checked on a running VM.
 
 Names are resolved through `1.1.1.1` each time `just vm create` runs. Let's Encrypt publishes
 no addresses and may change them, so if certificate renewal starts failing, run
-`just vm create <vm>` again to refresh them. Keep the DNS addresses in `$InternetAllowlist`,
+`just vm allowlist dcyclops`. It resolves the names again and reapplies the VM's port ACLs,
+with no restart, ISO or reinstall. If it fails partway, the port denies all traffic until
+you run it again. Keep the DNS addresses in `$InternetAllowlist`,
 in `scripts/hyper-v/create-nix-vm.ps1`, in step with `modules/nixos/dns-upstreams.nix`.
 
 Show a VM's rules on Windows:

@@ -60,8 +60,8 @@ SSH only accepts public keys, and only for `captain`. Keys must be set in
 `modules/nixos/common.nix`, because `sshd` ignores `~/.ssh/authorized_keys`. Forwarding
 and tunnels are off, so `ssh -L`, `-R`, `-D` and `-A` won't work. To give `riley` SSH
 access, add a key for that user and add `riley` to `AllowUsers`. Sessions whose client
-stops responding to keepalives are closed after about 10 minutes (`ClientAliveInterval`
-600 times `ClientAliveCountMax` 1). Idle but responsive sessions stay open. New SSH
+stops responding to keepalives are closed after about 20 minutes (`ClientAliveInterval`
+600, and a disconnect on timeout `ClientAliveCountMax` 1 + 1). Idle but responsive sessions stay open. New SSH
 connections from one address are limited to a burst of 5, then one every 2 seconds (30 a
 minute), and the rest are dropped.
 

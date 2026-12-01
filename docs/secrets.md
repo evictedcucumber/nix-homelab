@@ -24,7 +24,8 @@ sops so that a fresh install can log in before it has its host key.
 
 **Service secrets.** `just secrets-init <host>` asks twice for the Technitium admin password and
 for the Cloudflare API token below, then creates
-`secrets/<host>.yaml` encrypted for the admin key only, and never replaces a file. Edit or read it with
+`secrets/<host>.yaml` encrypted for the admin key, and for the host's key too if
+`just secrets-keygen <host>` already ran, and never replaces a file. Edit or read it with
 `sops`. Technitium's password is set on its first start only, so
 changing it needs the [rotation order](manual-setup.md#service-passwords). No decrypted file belongs in the repo,
 and `.gitignore` blocks the usual names (`*.dec`, `*.decrypted`, `keys.txt`).
@@ -32,14 +33,16 @@ and `.gitignore` blocks the usual names (`*.dec`, `*.decrypted`, `keys.txt`).
 **Cloudflare API token.** The key is `cloudflare-dns-api-token`, the bare token on one line.
 `just secrets-init` asks for it, and a file made before that needs it added with
 `sops secrets/<host>.yaml` before deploying, or the deploy fails. It lets the host answer Let's Encrypt's DNS challenge for
-`homelab.zezura.cc`, which is the only DNS record it ever creates. In the Cloudflare
+`homelab.zezura.cc`, which is the only DNS record it ever creates. The token itself can edit
+any DNS record in the zone. To narrow that, delegate `_acme-challenge` with a CNAME to a
+separate zone and give the token that zone only. In the Cloudflare
 dashboard, go to My Profile, API Tokens, Create Token, Create Custom Token, and give it:
 
 - Permissions: Zone, Zone, Read and Zone, DNS, Edit. Edit alone isn't enough, because the
   client reads the zone's ID first.
 - Zone Resources: Include, Specific zone, `zezura.cc`.
 
-The same token can go in both hosts' files. To rotate it, roll the token in the dashboard,
+The same token can go in several hosts' files. To rotate it, roll the token in the dashboard,
 change the value with sops and deploy.
 
 **New host key.** `just secrets-keygen <host>` sets the recipient marked `# host` in
@@ -47,8 +50,8 @@ change the value with sops and deploy.
 `secrets/<host>.yaml` if it exists. It refuses if the key file exists. Commit both files
 once.
 
-**After a reinstall.** The new install has no key yet, so its Technitium container fails
-and restarts until you push it. `just secrets-push <host>` pins the host's SSH key after you
+**After a reinstall.** The new install has no key yet, so its Technitium container skips
+its start until the secrets exist, which they do after you push the key and deploy. `just secrets-push <host>` pins the host's SSH key after you
 check its fingerprint on the host's console (see
 [SSH host keys](networking.md#ssh-host-keys)), decrypts the host's age key with the admin
 key and copies it to the host, using one sudo prompt. The key only goes through pipes and

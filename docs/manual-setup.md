@@ -63,7 +63,7 @@ once instead and it loads automatically.
 
 **On:** Windows.
 
-`just vm`, and `just iso` without `iso_dir`, run PowerShell 7. Install it with winget, which
+`just vm`, and `just iso` without `iso_dir`, run PowerShell 7.3 or later. Install it with winget, which
 installs the MSIX package that the justfile looks for:
 
 ```powershell
@@ -96,8 +96,7 @@ Back the private key up.
 
 **On:** control node.
 
-Edits secrets. Its public half is the first recipient in `.sops.yaml`
-(`age1h2xv8av7hpl4y0kyuq2yup24unl29ch8dvzpa4mamwe4vpe22pjsa8e6u3`). Restore the file from
+Edits secrets. Its public half is the first recipient in `.sops.yaml`. Restore the file from
 your backup on a new machine:
 
 ```bash
@@ -167,7 +166,8 @@ Commit them. Run `just set-password <user>` again to change one, then deploy.
 
 **On:** control node.
 
-If `secrets/<host>.yaml` is missing, create it, encrypted for the admin key only. It asks
+If `secrets/<host>.yaml` is missing, create it, encrypted for the admin key, and for the
+host's key too if `just secrets-keygen <host>` already ran. It asks
 twice for the Technitium admin password and for the Cloudflare API token, so generate them in
 your password manager and keep them there. It never replaces a file. `secrets/dcyclops.yaml`
 already exists.
@@ -254,8 +254,10 @@ ISO instead. Run the steps in this order. Steps 2 and 4 need NixOS-WSL for a VM.
 1. Run `just set-password` for `captain` and `riley`, and commit. Evaluation fails without
    them.
 2. `just secrets-keygen <host>`, commit, then `just secrets-push <host>`.
-3. If `secrets/<host>.yaml` lacks `technitium-admin-password`, add it with
-   `sops secrets/<host>.yaml`, as a random password, and commit. The deploy fails without it.
+3. If `secrets/<host>.yaml` lacks `technitium-admin-password` or `cloudflare-dns-api-token`,
+   add it with `sops secrets/<host>.yaml`, and commit. The Technitium one is a random
+   password, the other a [Cloudflare token](secrets.md#secrets-and-passwords). The deploy
+   fails without them.
 4. `just deploy <host>`. The sudo prompt wants `captain`'s old password, because nothing is
    activated yet.
 5. Afterwards, the Technitium admin password is the sops one, and `captain`'s sudo

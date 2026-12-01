@@ -42,6 +42,7 @@ The framework also adds options to each container, besides the NixOS ones:
 | `containers.<name>.dataDir`           | Path in the container that the host keeps at `/var/lib/container-data/<name>`, owned by that user. Must be a normalised absolute path with no `..` or trailing slash |
 | `containers.<name>.credentials`       | Sops secret ids, loaded into the container under the same names     |
 | `containers.<name>.restartAlways`     | Restarts the container when it stops, true by default               |
+| `containerDns`                        | Not per container: names the container every container resolves names through, `technitium` on these hosts |
 
 Every container also imports `modules/containers/guest/base.nix`, which sets up its firewall,
 log retention and minimal profile.
@@ -78,29 +79,36 @@ always blocks the rest:
 
 - A container's root isn't root on the host, and the host's Nix daemon doesn't trust it.
 - A container can't reach other containers, except the TCP ports the destination lists in
-  `containerFirewall.allowFrom` for that source, or forge its source address. It can't
-  reach them through their `forwardPorts` either.
+  `containerFirewall.allowFrom` for that source, or forge its source address.
 - A container can't reach any port on the host. Its DNS goes to the `containerDns`
   container (Technitium) over strict DNS over TLS (TCP 853, checked against
   `dns.homelab.zezura.cc`), and that is the only thing it can reach in another container
   without `allowFrom`. Technitium itself uses its own server in plain DNS, and a container
   resolves nothing until Technitium has its [certificate](#certificate). The host drops
-  new queries over 50 a second, with bursts of 100, from each container, so one can't flood
-  the server the LAN also uses. Technitium sends back only answers and the ICMP errors they
+  new connections to it over 50 a second, with bursts of 100, from each container, so one
+  can't flood the server the LAN also uses. Technitium sends back only answers and the ICMP errors they
   need. Its lookups do leave the host, so a compromised container could still smuggle data
   out through them.
 
 A host rule like the one in the table also reaches the LAN. Add an `ip daddr` match to
 limit it. Assertions stop a host from turning off `privateNetwork` or `privateUsers`, or
-giving a container other network interfaces or extra capabilities.
+setting any of these on a container, because each could give it host privileges:
+`hostBridge`, `interfaces`, `macvlans`, `extraVeths`, `additionalCapabilities`, `enableTun`,
+`allowedDevices`, `bindMounts`, `forwardPorts`, and `extraFlags` beyond the framework's own.
+Keep a container's data in its `dataDir`, and reach it through `lan.ports`.
 
-A directory shared with `bindMounts` shows up as unowned, so keep a container's data in
-its `dataDir` instead.
-
-`forwardPorts` publishes a container's port on every host interface, without an
-`allowedTCPPorts` entry on the host, though the container's firewall must still allow it.
 Containers are declarative only: `nixos-container create` needs a build, and hosts don't
 build.
+
+A container with `credentials` doesn't start until all its secrets exist on the host. On
+a fresh install it skips the start, instead of failing every few seconds, and starts once
+`just secrets-push` and the next deploy bring them. A changed secret restarts it.
+
+## Removing a container
+
+Delete its directory and its entry in `modules/containers/default.nix`, then deploy. The
+host keeps its data in `/var/lib/container-data/<name>`, which stays until you delete it
+by hand. Never reuse its `uid` for another container: the files on disk would belong to it.
 
 ## Technitium DNS Server
 
@@ -135,8 +143,9 @@ settings unit renames it on the first start. The password is `technitium-admin-p
 `secrets/<host>.yaml`, and the server only reads it on its first start. It won't start if
 the secret is empty or has more than one line; a trailing newline is ignored. Changing the
 secret later doesn't change the password: change it in the web interface first, as in the
-[rotation order](manual-setup.md#service-passwords). You can set up 2FA in the web
-interface.
+[rotation order](manual-setup.md#service-passwords). Don't set up 2FA on the admin: the
+settings unit logs in with the password only, so every later settings, zone and certificate
+apply would fail.
 
 Settings come from `dns-server.nix` and are applied through the API on every start by
 `technitium-dns-server-settings`. Logs go to the journal, and the update check is off.
@@ -156,8 +165,8 @@ sets `containerDns`, so every container on the host, itself included, resolves t
 using `dnsdist` directly. Unlike `dnsdist`, Technitium forwards to Cloudflare only,
 with no Quad9 fallback.
 
-Blocking is on, with HaGeZi's Ultimate and Threat Intelligence Feeds lists and its list of
-domains registered in the last 7 days, downloaded from jsDelivr every 24 hours. The URLs
+Blocking is on, with HaGeZi's Ultimate, Threat Intelligence Feeds, newly registered domains
+(last 7 days), DynDNS, Hoster and No Safe Search lists, downloaded from jsDelivr every 24 hours. The URLs
 are `blockListUrls` in `dns-server.nix`. To never block a domain, add it to `allowedDomains`
 there. That list replaces the web interface's allowed list on every start.
 The `homelab.zezura.cc` zone holds the host's own name (its LAN address, such as
@@ -201,6 +210,13 @@ ignored.
 - `proxy-certificate` writes the wildcard's key and full chain as one file, atomically, to
   `tls/certificate.pem` in `/var/lib/container-data/proxy/`, for [Caddy](#caddy).
 
+If Technitium rejects the certificate on a start, the settings unit still applies the
+settings and the zone, then ends failed (exit 2) and isn't restarted, so check
+`technitium-dns-server-settings` in its journal. A wrong admin password also exits 2 with no
+retry, but a server that isn't ready yet is retried. A handoff that fails, for example
+because the container's data directory doesn't exist yet, retries every 30 seconds, up to 10
+times in 10 minutes.
+
 Check on the host:
 
 ```bash
@@ -229,8 +245,9 @@ A request that matches no certificate, such as one by IP address, fails the TLS 
 
 Caddy reads `tls/certificate.pem` directly and doesn't start until the host has handed it
 over. `caddy-certificate.path` watches `tls/`, and `caddy-certificate` restarts Caddy for each
-new certificate. Caddy's admin API is off, so a config change restarts it too. Access logs go
-to the journal.
+new certificate. Caddy's admin API is off, so a config change restarts it too. Access logs
+go to the journal as JSON, with the `token`, `user`, `pass`, `newPass` and `totp` query
+parameters removed.
 
 To proxy another name, add a `@name host ...` matcher and a `handle` block to the site's
 `extraConfig` in `modules/containers/proxy/default.nix`. For a new name, also add a record to

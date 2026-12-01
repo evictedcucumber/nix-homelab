@@ -12,7 +12,7 @@ the guest runs the Hyper-V daemons. The script stops if any of that isn't in pla
 ## Disks
 
 `dcyclops` gets a 512 GB system disk for the OS, configuration and service data, and two
-8 TB data disks mirrored (RAID 1) into one 8 TB array mounted at `/srv/media` for images,
+8 TiB data disks mirrored (RAID 1) into one 8 TiB array mounted at `/srv/media` for images,
 videos, ISOs and other large files. Members of the `media` group (the login users) can
 write there, and a degraded array shows in the journal from `mdadm`.
 All disks are dynamic VHDX files, so they only take the space the guest has written.
@@ -20,6 +20,10 @@ All disks are dynamic VHDX files, so they only take the space the guest has writ
 The system disk is split into logical volumes in `modules/nixos/hyperv-lvm.nix`, with most
 of the volume group left free for growing one later. `/nix` is 64G, and container data has
 its own 32G at `/var/lib/container-data`.
+
+A reinstall or rebuild wipes every disk, including the media mirror. The mirror is created
+with `--assume-clean`, so on reused VHDX files (`-Reinstall`) its halves may differ until a
+`check` or `repair` run. A rebuild makes fresh disks.
 
 The script adds missing data disks to an existing VM, never resizes its system disk, and
 stops if the VM has any other disk attached.
@@ -39,7 +43,7 @@ The ISO installs the SSH key from `modules/nixos/common.nix`, which is the only 
 SSH, and sets the user passwords from `users/<name>.hash` for the VM's console. It
 **wipes the VM's disks with no prompt**, then powers the VM off. `just vm create` waits for
 that, detaches the ISO and starts the VM from its disk. If the install doesn't finish in
-30 minutes, the ISO stays attached, with a warning. The ISO refuses to run in any VM but its
+30 minutes, `just vm create` detaches the ISO and fails. The ISO refuses to run in any VM but its
 own, which it knows by the Hyper-V name, and to wipe a disk whose size isn't the one in
 `hyperv.diskGiB`. Keep those sizes in step with `$VMConfigs` in
 `scripts/hyper-v/create-nix-vm.ps1`.
@@ -89,8 +93,8 @@ reattaches the ISO. `-Destroy`, `-Compact`, `-Rebuild` and `-Reinstall` can't be
 just vm create dev
 ```
 
-Open `[nix] dev` in Hyper-V Manager. It installs itself, reboots, and logs in as `root`,
-which has no password. It's at `172.16.1.254`, and uses Technitium on `172.16.1.100` for DNS, so
+Open `[nix] dev` in Hyper-V Manager. It installs itself, powers off, and `just vm create`
+then detaches the ISO and starts it. It logs in as `root`, which has no password. It's at `172.16.1.254`, and uses Technitium on `172.16.1.100` for DNS, so
 name lookups fail unless `dcyclops` is running. Firefox trusts the Let's Encrypt staging roots
 while `dcyclops` uses [staging](containers.md#certificate). It has no SSH and isn't managed by
 `just deploy`.
