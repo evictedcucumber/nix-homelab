@@ -34,6 +34,11 @@ host=$2
     exit 2
 }
 
+[[ $user =~ ^[a-z_][a-z0-9_-]*$ ]] || {
+    echo "invalid deploy user: $user" >&2
+    exit 2
+}
+
 if [ "$action" = address ]; then
     default_address "$host"
     exit
@@ -55,7 +60,7 @@ target=$user@$(default_address "$host")
 
 # NIX_SSHOPTS is a word list, so it is left unquoted.
 # shellcheck disable=SC2086,SC2029
-ssh $NIX_SSHOPTS "$target" true || {
+ssh $NIX_SSHOPTS -- "$target" true || {
     echo "cannot connect to $target: if its host key is unknown or changed, run 'just secrets-push $host' first" >&2
     exit 1
 }
@@ -68,7 +73,7 @@ nix store sign --recursive --key-file "$key" "$out"
 nix copy --to "ssh-ng://$target" "$out"
 
 # shellcheck disable=SC2086,SC2029
-ssh $NIX_SSHOPTS "$target" nix store diff-closures /run/current-system "$out" || true
+ssh $NIX_SSHOPTS -- "$target" nix store diff-closures /run/current-system "$out" || true
 
 read -r -p "Activate this on $host? [y/N] " answer || answer=n
 case "$answer" in
