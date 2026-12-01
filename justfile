@@ -1,4 +1,4 @@
-# The user recipes log in as on a host, because it has sudo
+# The user that recipes log in as on a host, which has sudo
 ssh_user := "captain"
 ssh_key := "~/.ssh/nix-homelab-control-node.key"
 export DEPLOY_USER := ssh_user
@@ -8,8 +8,8 @@ signing_key := "~/.config/nix-homelab/signing.key"
 # address, so ~/.ssh/known_hosts is left untouched. Unknown and changed keys are refused: a
 # key is only pinned by 'just secrets-push', after its fingerprint is checked on the host's
 # console. Connections to a host share one for a minute, so a deploy stays under the host's
-# SSH rate limit.
-export NIX_SSHOPTS := "-i " + ssh_key + " -o IdentitiesOnly=yes -o UserKnownHostsFile=~/.ssh/known_hosts.d/%h -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o ControlMaster=auto -o ControlPath=~/.ssh/nix-homelab-%C -o ControlPersist=60"
+# SSH rate limit. Dead connections are dropped after about a minute.
+export NIX_SSHOPTS := "-i " + ssh_key + " -o IdentitiesOnly=yes -o UserKnownHostsFile=~/.ssh/known_hosts.d/%h -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ControlMaster=auto -o ControlPath=~/.ssh/nix-homelab-%C -o ControlPersist=60"
 
 # PowerShell 7, such as "/mnt/c/Program Files/PowerShell/7/pwsh.exe" for the MSI install,
 # or empty for the MSIX install from winget or the Microsoft Store
@@ -46,27 +46,32 @@ update input="":
     nix flake update {{ input }}
 
 # Build a host's system closure without activating it
+[arg("host", pattern="[a-z][a-z0-9-]*")]
 build host:
     nix build .#nixosConfigurations.{{ host }}.config.system.build.toplevel
 
 # Build locally, sign, copy and activate on the remote host, then offer a reboot if it needs one
+[arg("host", pattern="[a-z][a-z0-9-]*")]
 deploy host: _known-hosts-dir && (_offer-reboot host)
     scripts/deploy.sh switch {{ host }}
 
 # Activate on the remote host until its next reboot, to try a risky change
+[arg("host", pattern="[a-z][a-z0-9-]*")]
 deploy-test host: _known-hosts-dir
     scripts/deploy.sh test {{ host }}
 
 # Reboot the host, which also drops a deploy-test
+[arg("host", pattern="[a-z][a-z0-9-]*")]
 reboot host: _known-hosts-dir
     address=$(scripts/deploy.sh address {{ host }}) && ssh -t $NIX_SSHOPTS "{{ ssh_user }}@$address" sudo systemctl reboot --when=+2s
 
 # Build a VM's unattended-install ISO into out, by default Windows Downloads; booting it wipes the VM's disk
+[arg("host", pattern="[a-z][a-z0-9-]*")]
 iso host out=iso_dir:
     nix build .#{{ host }}-iso --out-link result-{{ host }}-iso
     dir="{{ out }}"; dir="${dir:-$({{ downloads }})}" && install -D -m 644 result-{{ host }}-iso/iso/*.iso "$dir/{{ host }}-nix-auto.iso"
 
-# Manage a Hyper-V VM after a UAC prompt: create, rebuild, destroy or compact dcyclops or dev, or enable or disable forwarding
+# Manage a Hyper-V VM after a UAC prompt: create, rebuild or destroy dcyclops or dev, compact dcyclops, or enable or disable forwarding
 [arg("action", pattern="create|rebuild|destroy|compact|forwarding")]
 vm action *args:
     @{{ just_executable() }} iso_dir="{{ iso_dir }}" ssh_user="{{ ssh_user }}" ssh_key="{{ ssh_key }}" pwsh="{{ pwsh }}" _vm-{{ action }} {{ args }}
@@ -100,7 +105,10 @@ harden-keys:
     admin=${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}
     hosts=${NIX_HOMELAB_HOST_KEYS:-$HOME/.config/nix-homelab/hosts}
     signing={{ signing_key }}
-    dirs=(~/.ssh ~/.ssh/known_hosts.d "$(dirname "$admin")" "$(dirname "$signing")" "$hosts")
+    dirs=(~/.ssh ~/.ssh/known_hosts.d "$hosts")
+    for f in "$admin" "$signing"; do
+        if [ "$(dirname "$f")" = "$HOME" ]; then echo "Not changing $HOME itself, only $f" >&2; else dirs+=("$(dirname "$f")"); fi
+    done
     files=({{ ssh_key }} "$admin" "$signing" "$hosts"/*.age ~/.ssh/known_hosts.d/*)
     for p in "${dirs[@]}" "${files[@]}"; do
         [ ! -e "$p" ] || [ -O "$p" ] || { echo "$p isn't owned by $(id -un): chown it, then run this again" >&2; exit 1; }
@@ -109,6 +117,7 @@ harden-keys:
     for f in "${files[@]}"; do [ ! -f "$f" ] || chmod -c 600 "$f"; done
 
 # Scan a host's closure for known CVEs, built on this machine. Exit 2 means findings.
+[arg("host", pattern="[a-z][a-z0-9-]*")]
 vulnix host:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -121,14 +130,17 @@ vulnix host:
     exit "$rc"
 
 # Ask twice for each service password and the Cloudflare token, then create secrets/<host>.yaml encrypted for the admin key; never overwrites
+[arg("host", pattern="[a-z][a-z0-9-]*")]
 secrets-init host:
     scripts/secrets.sh init {{ host }}
 
 # Once per host: create its fixed age key, encrypted for the admin key and stored outside the repo, and set it as the host's recipient
+[arg("host", pattern="[a-z][a-z0-9-]*")]
 secrets-keygen host:
     scripts/secrets.sh keygen {{ host }}
 
 # Pin a host's SSH key after you check its fingerprint on the host's console, then install its age key; run after every install
+[arg("host", pattern="[a-z][a-z0-9-]*")]
 secrets-push host: _known-hosts-dir
     address=$(scripts/deploy.sh address {{ host }}) && scripts/secrets.sh push {{ host }} "$address"
 
@@ -137,8 +149,8 @@ secrets-push host: _known-hosts-dir
 set-password user:
     #!/usr/bin/env bash
     set -euo pipefail
-    read -r -s -p "New password for {{ user }}: " first; echo
-    read -r -s -p "Repeat it: " second; echo
+    IFS= read -r -s -p "New password for {{ user }}: " first; echo
+    IFS= read -r -s -p "Repeat it: " second; echo
     [ "$first" = "$second" ] || { echo "The passwords differ" >&2; exit 1; }
     if [ "${#first}" -lt 15 ] || [[ ! $first =~ [A-Z] ]] || [[ ! $first =~ [a-z] ]] || [[ ! $first =~ [0-9] ]] || [[ ! $first =~ [^A-Za-z0-9] ]]; then
         echo "Use at least 15 characters with upper and lower case, a digit and a symbol: the hash is public, so only the password protects it" >&2
@@ -187,6 +199,7 @@ _vm-forwarding action *flags:
     {{ elevated }} "$(wslpath -wa scripts/hyper-v/interface-forwarding.ps1)" -Action {{ capitalize(action) }} {{ flags }}
 
 # Only a new kernel, initrd, or kernel modules can't be activated by a switch
+[arg("host", pattern="[a-z][a-z0-9-]*")]
 [private]
 _offer-reboot host:
     #!/usr/bin/env bash
@@ -207,4 +220,4 @@ _offer-reboot host:
 
 [private]
 _known-hosts-dir:
-    @mkdir -p ~/.ssh/known_hosts.d
+    @mkdir -p -m 700 ~/.ssh/known_hosts.d
