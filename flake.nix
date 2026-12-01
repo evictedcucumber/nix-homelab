@@ -42,8 +42,6 @@
       hostModules = name: [
         {
           networking.hostName = name;
-          # For containers, whose modules the host can't import for them.
-          _module.args.my-nixpkgs = my-nixpkgs;
           nixpkgs.overlays = [
             my-nixpkgs.overlays.default
             # Fallback for packages broken on unstable, used as `pkgs.stable.<name>`.

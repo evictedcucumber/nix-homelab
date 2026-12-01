@@ -50,7 +50,6 @@ in
       # Containers get the daemon socket, so only the host's own users may use it.
       allowed-users = [
         "root"
-        "@wheel"
       ]
       ++ loginUsers;
       require-sigs = true;
