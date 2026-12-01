@@ -255,6 +255,12 @@ in
       # The blocklists take about 0.8 GB, and 1.5 GB while their daily update reloads them.
       # .NET sizes its heap to this, so it doesn't grow into the host's memory.
       MemoryMax = "2.5G";
+      # A deny list, as .NET's JIT and runtime need more than @system-service.
+      SystemCallArchitectures = "native";
+      SystemCallFilter = "~@clock @cpu-emulation @debug @module @mount @obsolete @privileged @raw-io @reboot @swap";
+      SystemCallErrorNumber = "EPERM";
+      ProtectProc = "invisible";
+      UMask = "0077";
       # The host passes it in as a system credential, which stays out of the Nix store.
       ImportCredential = credential;
       # The nixpkgs command. The password is only read on the first start, and any later one
