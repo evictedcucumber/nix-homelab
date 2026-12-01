@@ -87,12 +87,14 @@ let
     text = ''
       # -k because the certificate is self-signed, and this stays inside the container.
       request() { curl -ksS --max-time 30 "$@"; }
+      # Quiet, as the server isn't up for the first attempts.
+      probe() { request --fail -o /dev/null "$1" 2> /dev/null; }
 
       # Servers from before the web interface moved still listen on 443, because the
       # environment only applies on the first start. --fail skips DNS over HTTPS answering there.
       for _ in {1..60}; do
         for port in ${toString webSettings.webServiceTlsPort} 443; do
-          if request --fail -o /dev/null "https://127.0.0.1:$port/"; then break 2; fi
+          if probe "https://127.0.0.1:$port/"; then break 2; fi
         done
         sleep 1
       done
@@ -146,10 +148,23 @@ let
       api=https://127.0.0.1:${toString webSettings.webServiceTlsPort}/api
       # With the certificate, once the host has written it, so it is set before the rest.
       certificate_set=false
+      # Returned after the zone is applied: 2 for a rejected certificate, which a retry wouldn't fix.
+      status=0
       if [ -e ${certificateFile} ]; then
-        call settings/set ${settingArgs (settings // certificateSettings)}
-        certificate_set=true
-        echo "Applied the settings and the DNS certificate."
+        reply=$(authorized ${settingArgs (settings // certificateSettings)} "$api/settings/set")
+        if jq -e '.status == "ok"' <<< "$reply" > /dev/null; then
+          certificate_set=true
+          echo "Applied the settings and the DNS certificate."
+        elif jq -e '.status == "error"' <<< "$reply" > /dev/null 2>&1; then
+          echo "The DNS certificate was rejected: $(jq -r '.errorMessage // "no valid reply"' <<< "$reply")." >&2
+          certificate_set=rejected
+          status=2
+          call settings/set ${settingArgs settings}
+          echo "Applied the settings without the DNS certificate."
+        else
+          echo "settings/set failed: no valid reply." >&2
+          exit 1
+        fi
       else
         call settings/set ${settingArgs settings}
         echo "Applied the settings."
@@ -194,6 +209,7 @@ let
         fi
         echo "Applied the DNS certificate."
       fi
+      exit "$status"
     '';
   };
 in
@@ -278,7 +294,6 @@ in
       Type = "exec";
       RemainAfterExit = true;
       User = user;
-      ImportCredential = credential;
       ExecStart = lib.getExe applySettings;
       # While the server is still starting. Exit 2 is a wrong password, which retrying would
       # only get the network locked out for, or a rejected certificate.
