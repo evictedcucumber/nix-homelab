@@ -903,11 +903,12 @@ if (-not $currentVm)
                 -SmartPagingFilePath $VMRoot
 
             # Limited before anything else can fail, so a failure removes the VM instead of leaving it open.
+            # Part of the creation already approved, so it can't be declined on its own.
             if ($VMConfig.LimitInternet)
             {
                 foreach ($labAdapter in Get-VMNetworkAdapter -VM (Get-LabVM))
                 {
-                    Set-LabInternetAllowlist -Adapter $labAdapter -Allowed $allowedEndpoints
+                    Set-LabInternetAllowlist -Adapter $labAdapter -Allowed $allowedEndpoints -Confirm:$false
                 }
             }
 
