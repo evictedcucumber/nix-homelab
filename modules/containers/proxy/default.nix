@@ -101,6 +101,40 @@ in
       # Starts once the host has handed the certificate over, and restarts for each new one. The
       # directory is watched, as a file that doesn't exist yet isn't.
       systemd.services.caddy.unitConfig.ConditionPathExists = certificate;
+      systemd.services.caddy.serviceConfig = {
+        # Only binding to 80 and 443. The package's unit also grants CAP_NET_ADMIN, for HTTP/3.
+        AmbientCapabilities = [
+          ""
+          "CAP_NET_BIND_SERVICE"
+        ];
+        CapabilityBoundingSet = "CAP_NET_BIND_SERVICE";
+        # Nothing runs from a writable directory.
+        NoExecPaths = "/";
+        ExecPaths = "/nix/store";
+        UMask = "0077";
+        ProtectSystem = "strict";
+        ProtectProc = "invisible";
+        ProcSubset = "pid";
+        RestrictAddressFamilies = "AF_INET AF_INET6 AF_UNIX AF_NETLINK";
+        SystemCallArchitectures = "native";
+        SystemCallFilter = [
+          "@system-service"
+          "~@privileged @resources"
+        ];
+        SystemCallErrorNumber = "EPERM";
+        MemoryDenyWriteExecute = true;
+        LockPersonality = true;
+        RestrictNamespaces = true;
+        RestrictRealtime = true;
+        RestrictSUIDSGID = true;
+        RemoveIPC = true;
+        ProtectClock = true;
+        ProtectHostname = true;
+        ProtectKernelLogs = true;
+        ProtectKernelModules = true;
+        ProtectKernelTunables = true;
+        ProtectControlGroups = true;
+      };
       systemd.tmpfiles.rules = [ "d ${certificateDir} 0700 proxy proxy -" ];
       systemd.paths.caddy-certificate = {
         wantedBy = [ "multi-user.target" ];
@@ -111,6 +145,25 @@ in
         serviceConfig = {
           Type = "oneshot";
           ExecStart = "${config.systemd.package}/bin/systemctl restart caddy.service";
+          # Root only to ask systemd over its socket, so no capabilities.
+          CapabilityBoundingSet = "";
+          NoNewPrivileges = true;
+          ProtectSystem = "strict";
+          ProtectHome = true;
+          PrivateTmp = true;
+          PrivateDevices = true;
+          PrivateNetwork = true;
+          RestrictAddressFamilies = "AF_UNIX";
+          SystemCallArchitectures = "native";
+          SystemCallFilter = "@system-service";
+          MemoryDenyWriteExecute = true;
+          LockPersonality = true;
+          RestrictNamespaces = true;
+          RestrictRealtime = true;
+          RestrictSUIDSGID = true;
+          ProtectKernelTunables = true;
+          ProtectKernelModules = true;
+          ProtectControlGroups = true;
         };
       };
     };
