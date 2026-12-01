@@ -1,6 +1,7 @@
 # Caddy in a container, with HTTP and HTTPS on an address of its own on the host's network. It
-# proxies names under the host's domain, with the wildcard certificate the host hands over.
-{ config, ... }:
+# proxies names under the host's domain, with the wildcard certificate the host hands over. HSTS
+# is sent only with the production CA, as a browser refuses to click through it for an untrusted one.
+{ config, lib, ... }:
 let
   domain = config.networking.domain;
   technitium = config.containers.technitium.localAddress;
@@ -64,6 +65,18 @@ in
           '';
           extraConfig = ''
             tls ${certificate} ${certificate}
+
+            header {
+              ${lib.optionalString (
+                !config.certificate.staging
+              ) "Strict-Transport-Security \"max-age=31536000\""}
+              X-Content-Type-Options nosniff
+              X-Frame-Options DENY
+              ?Content-Security-Policy "frame-ancestors 'none'"
+              Referrer-Policy no-referrer
+              -Server
+              defer
+            }
 
             @technitium host technitium.${domain}
             handle @technitium {

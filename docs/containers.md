@@ -243,6 +243,10 @@ It's one site, `*.homelab.zezura.cc`, with the host's wildcard certificate:
 
 A request that matches no certificate, such as one by IP address, fails the TLS handshake.
 
+Every response carries `X-Content-Type-Options`, `X-Frame-Options` and `Referrer-Policy: no-referrer`,
+a `frame-ancestors 'none'` CSP unless the app sends its own, and loses its `Server` header. `Strict-Transport-Security` (one year) is
+sent only with the production CA, not with `certificate.staging`, as browsers refuse to click through it.
+
 Caddy reads `tls/certificate.pem` directly and doesn't start until the host has handed it
 over. `caddy-certificate.path` watches `tls/`, and `caddy-certificate` restarts Caddy for each
 new certificate. Caddy's admin API is off, so a config change restarts it too. Access logs
