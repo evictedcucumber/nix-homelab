@@ -3,6 +3,7 @@
 { config, ... }:
 let
   domain = config.networking.domain;
+  technitium = config.containers.technitium.localAddress;
   dataDir = "/var/lib/proxy";
   # The key and the chain in one file, so a renewal replaces both at once.
   certificateDir = "${dataDir}/tls";
@@ -26,7 +27,7 @@ in
 
     config = {
       # Only the dashboard, which technitium.<domain> forwards to.
-      containerFirewall.extraOutputRules = "ip daddr 10.233.0.2 tcp dport 53443 accept";
+      containerFirewall.extraOutputRules = "ip daddr ${technitium} tcp dport 53443 accept";
       networking.firewall.allowedTCPPorts = [
         80
         443
@@ -47,13 +48,26 @@ in
         '';
         # One site for the wildcard, so any other name under the domain gets no reply.
         virtualHosts."*.${domain}" = {
-          logFormat = "output stderr";
+          # The dashboard passes its session token and logins in the query.
+          logFormat = ''
+            output stderr
+            format filter {
+              wrap json
+              request>uri query {
+                delete token
+                delete user
+                delete pass
+                delete newPass
+                delete totp
+              }
+            }
+          '';
           extraConfig = ''
             tls ${certificate} ${certificate}
 
             @technitium host technitium.${domain}
             handle @technitium {
-              reverse_proxy https://10.233.0.2:53443 {
+              reverse_proxy https://${technitium}:53443 {
                 # Its dashboard only has a self-signed certificate.
                 transport http {
                   tls_insecure_skip_verify
