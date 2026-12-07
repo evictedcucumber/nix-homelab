@@ -273,10 +273,11 @@ case "$action" in
             die "$key_file doesn't match $host's recipient in .sops.yaml: run 'just secrets-keygen $host'"
         pin_and_connect "$3"
         # The host's install-age-key refuses to replace a key, and gets the key on stdin. A sudo rule
-        # lets it run without a password, so a host with no passwords yet can be set up.
+        # lets it run without a password, so a host with no passwords yet can be set up. The rule
+        # names the store path, and sudo compares the resolved directory, so call it by that path.
         rc=0
         # shellcheck disable=SC2086
-        printf '%s\n' "$identity" | ssh $NIX_SSHOPTS -- "$target" sudo -n /run/current-system/sw/bin/install-age-key || rc=$?
+        printf '%s\n' "$identity" | ssh $NIX_SSHOPTS -- "$target" 'sudo -n "$(readlink -f /run/current-system/sw/bin/install-age-key)"' || rc=$?
         [ "$rc" -ne 3 ] || die "$host already has a key at $remote_key. If it has no login password yet (a fresh install), the way out is a reinstall from an ISO built after 'just secrets-keygen $host': 'just vm rebuild $host'. Otherwise remove the key with 'sudo rm $remote_key' on the host, then push again"
         [ "$rc" -eq 0 ] || die "could not install the key on $target"
         echo "Installed $host's key at $remote_key and set its login passwords. Deploy it with 'just deploy $host'."
