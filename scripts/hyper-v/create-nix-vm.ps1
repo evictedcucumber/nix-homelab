@@ -219,8 +219,8 @@ $LabAdapterAliases = @("vEthernet (NixHomelabDev)")
 # The VM's port ACLs allow these and deny everything else, in both directions.
 $PrivateRanges = @("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
 
-# Outbound only, with return traffic. Names resolve each time the script runs, with plain DNS
-# from $AllowlistResolver (the guest uses DNS over TLS). Let's Encrypt publishes no addresses, so a rerun picks up new ones.
+# Names resolve on each run with plain DNS from $AllowlistResolver (the guest uses DNS over TLS).
+# Let's Encrypt publishes no addresses, so rerun to pick up new ones.
 $InternetAllowlist = @(
     # DNS over TLS. These addresses must match modules/nixos/dns-upstreams.nix.
     @{ Remote = "1.1.1.1", "1.0.0.1"; Protocol = "TCP"; Port = 853 }
@@ -577,9 +577,8 @@ if (Test-NetworkPath $IsoPath)
     throw "-IsoPath must be on a local disk, not a network share ($IsoPath)."
 }
 
-# Resolve the ISO to an absolute path up front: Hyper-V cmdlets and the VMMS
-# service do not share this process's working directory, and $dvd.Path
-# comparisons later assume an absolute path.
+# Absolute, because VMMS doesn't share this process's working directory and $dvd.Path is
+# compared later.
 try
 {
     $IsoPath = (Resolve-Path -LiteralPath $IsoPath).Path
@@ -920,7 +919,6 @@ if ($misplaced)
 }
 
 # Almost every Set-* below needs the VM Off, so stop here rather than halfway through.
-
 if ($targetVm.State -ne 'Off')
 {
     # -Rebuild needs no -Force: it only gets here under -WhatIf, where the old VM remains.
