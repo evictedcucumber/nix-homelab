@@ -1,16 +1,6 @@
 #!/usr/bin/env bash
-# secrets.sh init <host>
-# secrets.sh set-password <host> <user>
-# secrets.sh keygen <host>
-# secrets.sh check <host> [<target>]
-# secrets.sh push <host> <target>
-# Manages secrets/<host>.yaml. A host decrypts it with a fixed post-quantum age key that survives
-# reinstalls. keygen creates it once, encrypted for the admin key, outside the repo, and sets
-# it as the host's recipient in .sops.yaml. push pins the host's SSH host key in known_hosts
-# after the user compares its fingerprint with the host's console, then installs the key with the
-# host's install-age-key command, which sets the login passwords too. Login password hashes live
-# in the file as login-password-<user>. check without a target only checks the file, which is
-# what an ISO build needs: the ISO installs the file as it is then.
+# Manages secrets/<host>.yaml, which a host decrypts with a fixed post-quantum age key that survives reinstalls.
+# Environment: DEPLOY_USER (default captain), NIX_HOMELAB_HOST_KEYS, SOPS_AGE_KEY_FILE, NIX_SSHOPTS (set by just).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -40,11 +30,12 @@ file=secrets/$host.yaml
 key_file=$host_keys/$host.age
 rule='.creation_rules[] | select(.path_regex == "^secrets/" + strenv(HOST) + "\\.yaml$") | .key_groups[0].age'
 
+# The functions below return values in globals: login_users, answer, target, addr, known_hosts,
+# pinned, host_recipient and fetched.
 need() {
     command -v "$1" > /dev/null || die "$1 is missing: enter the dev shell with 'nix develop'"
 }
 
-# Sets login_users to the accounts that can log in to the hosts.
 read_login_users() {
     need nix
     local out
@@ -53,7 +44,6 @@ read_login_users() {
     mapfile -t login_users <<< "$out"
 }
 
-# Sets answer to a value typed twice, without showing it.
 prompt_twice() {
     local second
     IFS= read -r -s -p "$1 for $host: " answer || die "no answer: nothing was changed"
@@ -64,7 +54,7 @@ prompt_twice() {
     [ "$answer" = "$second" ] || die "the two entries differ: nothing was changed"
 }
 
-# Sets answer to the yescrypt hash of a login password typed twice, if it is strong enough.
+# Needs a strong password, since a leaked copy of the hash can be cracked offline.
 prompt_login_hash() {
     need mkpasswd
     prompt_twice "login password of $1"
@@ -80,7 +70,6 @@ yaml_entry() {
     printf "%s: '%s'" "$1" "${2//"'"/"''"}"
 }
 
-# Sets target and addr from a host or user@host argument.
 parse_target() {
     target=$1
     [[ $target == *@* ]] || target=$user@$target
@@ -88,7 +77,6 @@ parse_target() {
     addr=${target#*@}
 }
 
-# Sets known_hosts to the file that pins the target's host key, as the SSH options say.
 find_known_hosts() {
     : "${NIX_SSHOPTS:?run this through just, which sets it}"
     # NIX_SSHOPTS is a word list, so it is left unquoted.
@@ -97,14 +85,12 @@ find_known_hosts() {
     [ -n "$known_hosts" ] || die "could not find the known_hosts file for $target"
 }
 
-# Sets pinned to the pinned "<type> <key>" of addr, or empty if there is none.
 read_pin() {
     pinned=
     [ -f "$known_hosts" ] || return 0
     pinned=$(ssh-keygen -F "$addr" -f "$known_hosts" | awk '$1 !~ /^#/ && $2 == "ssh-mldsa44-ed25519" { print $2, $3; exit }' || true)
 }
 
-# Sets host_recipient to the recipient commented "host" in .sops.yaml, or empty if there is none.
 read_host_recipient() {
     need yq
     # shellcheck disable=SC2016

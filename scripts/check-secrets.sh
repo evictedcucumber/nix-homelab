@@ -4,6 +4,7 @@
 # secrets file must be sops-encrypted, and no private key may be committed.
 set -uo pipefail
 
+# Split so this file doesn't match itself.
 age_key='AGE-SECRET''-KEY-'
 # PEM, OpenSSH or PGP private keys, and Nix signing secrets (a name, then 64 bytes in base64).
 other_keys='-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----|^[A-Za-z0-9._-]+:[A-Za-z0-9+/]{86}==$'

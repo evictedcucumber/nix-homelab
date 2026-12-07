@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# deploy.sh address <host>
-# deploy.sh <switch|test> <host>
 # Builds a host here, signs and copies the closure, then activates it with one sudo prompt.
+# Environment: DEPLOY_USER (default captain), NIX_HOMELAB_SIGNING_KEY, NIX_SSHOPTS (set by just).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
