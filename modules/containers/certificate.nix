@@ -2,7 +2,12 @@
 # dns.<domain> alone, so the DNS server never holds the key to the other names. Issued here
 # through Cloudflare's DNS, so only their _acme-challenge TXT records are ever public, and
 # handed to each container by its certificate.nix.
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   domain = config.networking.domain;
   token = "cloudflare-dns-api-token";
@@ -37,6 +42,18 @@ in
     systemd.services = lib.genAttrs (map (lib.removeSuffix ".service") orders) (name: {
       unitConfig.ConditionPathExists = config.sops.secrets.${token}.path;
       after = lib.remove "${name}.service" (lib.take 1 orders);
+      # lego saves an account's key before it first reaches the server. If that fails, every later
+      # run only looks the account up, which the server doesn't have, and never registers it.
+      # Removing the unregistered account lets the next run register a new one.
+      preStart = ''
+        for account in accounts/*/*/account.json; do
+          [ -e "$account" ] || continue
+          if ! ${lib.getExe pkgs.jq} -e '.registration.status // "" | length > 0' "$account" > /dev/null; then
+            echo "removing the unregistered ACME account in $(dirname "$account")" >&2
+            rm -f -- "$(dirname "$account")"/*
+          fi
+        done
+      '';
     });
     systemd.paths.cloudflare-token = {
       wantedBy = [ "paths.target" ];
