@@ -1,17 +1,9 @@
-# Ignore build outputs from performing a nix-build or `nix build` command
 /result
 /result-*
-
-# Ignore automatically generated direnv output
 .direnv
-
-# Ignore agent worktrees
 /.claude/worktrees
-
-# Ignore auto-install ISOs written by `just iso`
+# Written by `just iso`
 *.iso
-
-# Ignore temporary files
 *.tmp
 
 # Never commit anything decrypted: a secrets file stays sops-encrypted, and only `*.yaml` is kept
@@ -22,7 +14,7 @@
 *.decrypted
 *.decrypted.*
 
-# Ignore private keys copied into the repo: the admin age key, the control node's SSH key, or
-# the deploy signing key
+# Private keys copied into the repo: the admin age key, the control node's SSH key, or the deploy
+# signing key
 keys.txt
 *.key

@@ -1,12 +1,10 @@
 # Caddy in a container, with HTTP and HTTPS on an address of its own on the host's network. It
-# proxies names under the host's domain, with the wildcard certificate the host hands over. HSTS
-# is sent only with the production CA, as a browser refuses to click through it for an untrusted one.
+# proxies names under the host's domain, with the wildcard certificate the host hands over.
 { config, lib, ... }:
 let
   domain = config.networking.domain;
   technitium = config.containers.technitium.localAddress;
   dataDir = "/var/lib/proxy";
-  # The key and the chain in one file, so a renewal replaces both at once.
   certificateDir = "${dataDir}/tls";
   certificate = "${certificateDir}/certificate.pem";
 in
@@ -70,6 +68,8 @@ in
             }
 
             header {
+              # Only with the production CA, as a browser won't let the user click through HSTS
+              # for an untrusted certificate.
               ${lib.optionalString (
                 !config.certificate.staging
               ) "Strict-Transport-Security \"max-age=31536000\""}
@@ -99,11 +99,10 @@ in
         };
       };
 
-      # Caddy keeps its state in its home, as with the module's own user.
+      # The home of the module's own caddy user, which this user replaces.
       users.users.proxy.home = "/var/lib/caddy";
 
-      # Starts once the host has handed the certificate over, and restarts for each new one. The
-      # directory is watched, as a file that doesn't exist yet isn't.
+      # Starts once the host has handed the certificate over.
       systemd.services.caddy.unitConfig.ConditionPathExists = certificate;
       systemd.services.caddy.serviceConfig = {
         # Only binding to 80 and 443. The package's unit also grants CAP_NET_ADMIN, for HTTP/3.
@@ -112,7 +111,6 @@ in
           "CAP_NET_BIND_SERVICE"
         ];
         CapabilityBoundingSet = "CAP_NET_BIND_SERVICE";
-        # Nothing runs from a writable directory.
         NoExecPaths = "/";
         ExecPaths = "/nix/store";
         UMask = "0077";
@@ -140,6 +138,8 @@ in
         ProtectControlGroups = true;
       };
       systemd.tmpfiles.rules = [ "d ${certificateDir} 0700 proxy proxy -" ];
+      # Restarts Caddy for each new certificate. The directory is watched, as a file that doesn't
+      # exist yet isn't.
       systemd.paths.caddy-certificate = {
         wantedBy = [ "multi-user.target" ];
         pathConfig.PathChanged = certificateDir;

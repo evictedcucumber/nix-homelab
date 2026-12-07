@@ -1,7 +1,4 @@
-# Default deny in, out and forward. Only inbound SSH, which the openssh module opens, and
-# outbound NTP, NTS key exchange and DNS over TLS are allowed. Deploys are pushed from the
-# control node over SSH. The host can also connect to its containers, whose own firewalls
-# decide. A module adds more with hostFirewall.extraOutputRules.
+# Default-deny outbound filter for the host, and a rate limit on new SSH connections.
 { config, lib, ... }:
 let
   # A number, because the build checks the rules where the user doesn't exist.

@@ -1,5 +1,5 @@
-# Never reachable over HTTPS, so it can't reach the LAN or the host. Shared by the container's
-# blocklist downloads and the host's certificate issuing.
+# Address ranges that are not public, which HTTPS egress rules exclude so a container can't reach
+# the LAN or the host. Shared by the blocklist downloads and the host's certificate issuing.
 [
   "0.0.0.0/8"
   "10.0.0.0/8"

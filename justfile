@@ -1,15 +1,15 @@
 # The user that recipes log in as on a host, which has sudo
 ssh_user := "captain"
+# The control node's SSH key, which hosts accept for the deploy user
 ssh_key := "~/.ssh/nix-homelab-control-node.key"
 export DEPLOY_USER := ssh_user
+# The Nix secret key that signs closures copied to hosts; scripts honour NIX_HOMELAB_SIGNING_KEY
 signing_key := "~/.config/nix-homelab/signing.key"
 
-# Offer only the control node's key. Keep host keys in their own directory, one file per
-# address, so ~/.ssh/known_hosts is left untouched. Unknown and changed keys are refused: a
-# key is only pinned by 'just secrets-push', after its fingerprint is checked on the host's
-# console. Connections to a host share one for a minute, so a deploy stays under the host's
-# SSH rate limit. Dead connections are dropped after about a minute. Only the post-quantum
-# algorithms the hosts accept are offered.
+# Scripts also honour NIX_HOMELAB_HOST_KEYS (host age keys, default ~/.config/nix-homelab/hosts)
+# and SOPS_AGE_KEY_FILE (admin age key, default ~/.config/sops/age/keys.txt).
+# Host keys are pinned only by 'just secrets-push'. Sharing one connection keeps a deploy under
+# the host's SSH rate limit.
 export NIX_SSHOPTS := "-i " + ssh_key + " -o IdentitiesOnly=yes -o KexAlgorithms=mlkem768x25519-sha256,sntrup761x25519-sha512 -o HostKeyAlgorithms=ssh-mldsa44-ed25519 -o PubkeyAcceptedAlgorithms=ssh-mldsa44-ed25519 -o Ciphers=aes256-gcm@openssh.com,chacha20-poly1305@openssh.com -o MACs=hmac-sha2-512-etm@openssh.com -o UserKnownHostsFile=~/.ssh/known_hosts.d/%h -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ControlMaster=auto -o ControlPath=~/.ssh/nix-homelab-%C -o ControlPersist=60"
 
 # PowerShell 7, such as "/mnt/c/Program Files/PowerShell/7/pwsh.exe" for the MSI install,
@@ -30,7 +30,7 @@ elevated := _pwsh + ' -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -wa sc
 default:
     @{{ just_executable() }} --list
 
-# Format all files
+# Format all files and run the linters
 fmt:
     nix fmt
 
@@ -66,18 +66,18 @@ deploy-test host: _known-hosts-dir
 reboot host: _known-hosts-dir
     address=$(scripts/deploy.sh address {{ host }}) && ssh -t $NIX_SSHOPTS "{{ ssh_user }}@$address" sudo systemctl reboot --when=+2s
 
-# Show each host's SSH reachability, drift from the repo, failed units and certificate days left; exit 1 if one is unreachable or has failed units
+# Report each host's reachability, drift from the repo, failed units and certificate expiry
 status: _known-hosts-dir
     scripts/status.sh
 
-# Check the host's secrets file, then build a VM's unattended-install ISO into out, by default Windows Downloads; booting it wipes the VM's disk
+# Build a VM's unattended-install ISO into out (default Windows Downloads), checking its secrets unless dev
 [arg("host", pattern="[a-z][a-z0-9-]*")]
 iso host out=iso_dir:
     [ "{{ host }}" = dev ] || scripts/secrets.sh check {{ host }}
     nix build .#{{ host }}-iso --out-link result-{{ host }}-iso
     dir="{{ out }}"; dir="${dir:-$({{ downloads }})}" && install -D -m 644 result-{{ host }}-iso/iso/*.iso "$dir/{{ host }}-nix-auto.iso"
 
-# Manage a Hyper-V VM after a UAC prompt: create, rebuild or destroy dcyclops or dev, compact or re-apply the internet allowlist of dcyclops, or enable or disable forwarding
+# Hyper-V VM via UAC: create|rebuild|destroy|compact|allowlist <host> or forwarding enable|disable; extra flags go to its PowerShell script
 [arg("action", pattern="create|rebuild|destroy|compact|allowlist|forwarding")]
 vm action *args:
     @{{ just_executable() }} iso_dir="{{ iso_dir }}" ssh_user="{{ ssh_user }}" ssh_key="{{ ssh_key }}" pwsh="{{ pwsh }}" _vm-{{ action }} {{ args }}
@@ -135,22 +135,22 @@ vulnix host:
     fi
     exit "$rc"
 
-# Ask twice for each service password, the Cloudflare token and each login password, then create secrets/<host>.yaml encrypted for the admin key; never overwrites
+# Ask for the Technitium and Cloudflare secrets and login passwords (15+ characters, mixed case, a digit and a symbol), then create secrets/<host>.yaml
 [arg("host", pattern="[a-z][a-z0-9-]*")]
 secrets-init host:
     scripts/secrets.sh init {{ host }}
 
-# Once per host: create its fixed age key, encrypted for the admin key and stored outside the repo, and set it as the host's recipient
+# Create the host's age key once and set it as the host's recipient in .sops.yaml
 [arg("host", pattern="[a-z][a-z0-9-]*")]
 secrets-keygen host:
     scripts/secrets.sh keygen {{ host }}
 
-# Pin a host's SSH key after you check its fingerprint on the host's console, then install its age key and login passwords without a sudo password; run after every install
+# Pin the host's SSH key after you check its console fingerprint, then install its age key and login passwords
 [arg("host", pattern="[a-z][a-z0-9-]*")]
 secrets-push host: _known-hosts-dir
     address=$(scripts/deploy.sh address {{ host }}) && scripts/secrets.sh push {{ host }} "$address"
 
-# Ask for a login password twice, then write its yescrypt hash into secrets/<host>.yaml; run 'secrets-push' or deploy to apply it
+# Ask for a login password and store its hash in secrets/<host>.yaml; apply it with secrets-push or deploy
 [arg("host", pattern="[a-z][a-z0-9-]*")]
 [arg("user", pattern="[a-z][a-z0-9_-]*")]
 set-password host user:
@@ -160,13 +160,14 @@ set-password host user:
 clean:
     rm -f result result-*
 
-# Build a VM's ISO, create it, install, detach the ISO, start it, and forget its old host key
+# Build the ISO, create the VM, start it, and drop its old pinned host key
 [arg("host", pattern="dcyclops|dev")]
 [private]
 _vm-create host *flags: (iso host iso_dir) _known-hosts-dir
     dir="{{ iso_dir }}"; dir="${dir:-$({{ downloads }})}" && {{ elevated }} "$(wslpath -wa scripts/hyper-v/create-nix-vm.ps1)" -VM {{ host }} -IsoPath "$(wslpath -wa "$dir/{{ host }}-nix-auto.iso")" -Start {{ flags }}
     @if [ {{ host }} != dev ]; then rm -f ~/.ssh/known_hosts.d/"$(scripts/deploy.sh address {{ host }})" && echo "{{ host }} has a new SSH host key, so it is no longer trusted and has no age key. Once it has booted, run 'just secrets-push {{ host }}' (compare the fingerprint on its console) and then 'just deploy {{ host }}'."; fi
 
+# Remove a VM and create it again from a fresh ISO; all its data is lost
 [arg("host", pattern="dcyclops|dev")]
 [private]
 _vm-rebuild host: (_vm-create host "-Rebuild")
@@ -193,13 +194,13 @@ _vm-compact host: _known-hosts-dir
 _vm-allowlist host:
     {{ elevated }} "$(wslpath -wa scripts/hyper-v/create-nix-vm.ps1)" -VM {{ host }} -Allowlist
 
-# Enabling needs a re-run after a WSL restart
+# Enabling must be repeated after a WSL restart
 [arg("action", pattern="enable|disable")]
 [private]
 _vm-forwarding action *flags:
     {{ elevated }} "$(wslpath -wa scripts/hyper-v/interface-forwarding.ps1)" -Action {{ capitalize(action) }} {{ flags }}
 
-# Only a new kernel, initrd, or kernel modules can't be activated by a switch
+# A switch can't activate a new kernel, initrd or kernel modules, so offer a reboot for those
 [arg("host", pattern="[a-z][a-z0-9-]*")]
 [private]
 _offer-reboot host:

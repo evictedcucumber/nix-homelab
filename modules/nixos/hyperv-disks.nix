@@ -1,4 +1,3 @@
-# The disk sizes the auto-installer checks before wiping.
 { lib, ... }:
 {
   options.hyperv.diskGiB = lib.mkOption {

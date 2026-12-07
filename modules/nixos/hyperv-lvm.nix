@@ -1,7 +1,6 @@
-# Disk layout for the managed Hyper-V VMs, all dynamic VHDX: a 512 GiB system disk for the
-# OS, configuration and service data, and two 8 TiB data disks mirrored into one 8 TiB media
-# array. Follows the separate file systems and mount options of the hardening benchmarks,
-# plus /nix and the containers. Most of vg0 stays unassigned for growing a volume later.
+# Disk layout for the managed Hyper-V VMs: separate file systems with the mount options of the
+# hardening benchmarks, and a mirrored media array. Most of vg0 stays unassigned so a volume
+# can grow later.
 { lib, pkgs, ... }:
 let
   noSpecial = [

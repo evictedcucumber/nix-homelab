@@ -1,7 +1,6 @@
 # The certificates the containers serve TLS with: a wildcard for the host's domain, and one for
-# dns.<domain> alone, so the DNS server never holds the key to the other names. Issued here
-# through Cloudflare's DNS, so only their _acme-challenge TXT records are ever public, and
-# handed to each container by its certificate.nix.
+# dns.<domain> alone, so the DNS server never holds the key to the other names. Each container
+# gets its own through certificate-handoff.nix.
 {
   config,
   lib,
@@ -18,9 +17,9 @@ let
   orders = map (cert: "acme-order-renew-${cert}.service") (lib.attrNames config.security.acme.certs);
 in
 {
-  options.certificate.staging = lib.mkEnableOption "Let's Encrypt's staging service, for a host that is reinstalled often. Its limits are far higher, but only this host's containers trust its certificates";
+  options.certificate.staging = lib.mkEnableOption "Let's Encrypt's staging service, for a host reinstalled often; only this host's containers and the dev host's Firefox trust its certificates";
 
-  # The containers check the certificate in DNS over TLS.
+  # The containers' DNS over TLS check needs the staging roots to trust the certificate.
   options.containers = lib.mkOption {
     type = lib.types.attrsOf (
       lib.types.submodule {
@@ -35,10 +34,10 @@ in
     sops.secrets.${token}.restartUnits = orders;
 
     # The token is missing on a fresh install until `just secrets-push` and the next deploy, and
-    # sops-nix restarts nothing for that first decryption. Until then the orders skip their start
-    # instead of failing, and they run once it shows up. The skip leaves the ACME module's account
-    # target active, so it no longer has the first order create the shared account before the
-    # others run. They wait for it here instead.
+    # sops-nix restarts nothing for that first decryption. Until then the orders skip instead of
+    # failing, and run once it shows up. A skip leaves the ACME module's account target active,
+    # which would let the others run before the first order creates the shared account, so they
+    # wait for that order.
     systemd.services = lib.genAttrs (map (lib.removeSuffix ".service") orders) (name: {
       unitConfig.ConditionPathExists = config.sops.secrets.${token}.path;
       after = lib.remove "${name}.service" (lib.take 1 orders);
@@ -86,7 +85,7 @@ in
       };
     };
 
-    # Only the issuing, to Cloudflare's API and Let's Encrypt, which are public addresses.
+    # Cloudflare's API and Let's Encrypt are public addresses, so nothing else is reachable.
     hostFirewall.extraOutputRules = ''
       meta skuid ${toString acmeUid} ip daddr != { ${lib.concatStringsSep ", " (import ./non-public.nix)} } tcp dport 443 accept
     '';

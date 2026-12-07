@@ -2,122 +2,65 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-    Creates or updates the NixOS dcyclops (dev) or dev (desktop)
-    Hyper-V VM idempotently, or destroys an ephemeral one.
+    Creates, updates, rebuilds, compacts or destroys the NixOS dcyclops or dev Hyper-V VM,
+    or refreshes dcyclops's internet allowlist.
 
 .DESCRIPTION
-    Manages Generation 2 Hyper-V VMs running NixOS, selected with -VM. They are
-    separate from the Debian VMs in the homelab repo, which have different
-    Hyper-V names, switches and subnets. Build the ISO with `just iso <vm> [dir]`.
+    Manages Generation 2 VMs selected with -VM, with settings from $VMConfigs. Build the
+    ISO with `just iso <vm> [dir]`. Creating a VM that exists reconciles its settings,
+    which only works while it is Off (see -Force). Creation is rolled back on failure.
 
-    Each VM uses an internal virtual switch and subnet (VMs may share one); the
-    host holds the .1 address of each subnet as the guest gateway:
+    Booting the ISO runs the unattended installer, which wipes every disk. So the ISO is
+    attached only to a VM whose system disk is still blank (under 1 GiB on disk), or with
+    -Reinstall or -Rebuild. With -Start the script waits up to 30 minutes for the
+    installer to power the VM off, detaches the ISO and boots from disk. If the install
+    does not finish, it detaches the ISO and throws. Without -Start, detach the ISO by
+    hand after the install.
 
-      VM        Switch          Host/gateway IP   Subnet
-      dcyclops  NixHomelabDev   172.16.1.1        172.16.1.0/24
-      dev       NixHomelabDev   172.16.1.1        172.16.1.0/24
+    The switch and the NAT "NixHomelabNAT" are created if missing and never changed or
+    removed. Existing system disks are never resized, and a disk the script does not
+    manage stops it. Data disks missing from an existing VM are added.
 
-    Every subnet uses this lab's own NAT, "NixHomelabNAT", with prefix
-    172.16.0.0/16, which this script creates if it is missing. It never changes
-    or removes a NAT, and stops if an existing one conflicts with that prefix.
-    Microsoft supports only one NAT per host, so it warns if another one exists,
-    such as the Debian lab's "HomelabNAT".
-
-    Creating or updating a VM with LimitInternet sets port ACLs on its network adapter that
-    deny all traffic except to and from private ranges and outbound to $InternetAllowlist,
-    resolving its names again. A VM without it has its ACLs removed and is unrestricted.
-    -Destroy and -Rebuild remove them.
-
-      dcyclops  Ephemeral dev VM. Brought up, used, brought down, and rebuilt
-                from scratch with -Rebuild (e.g. -VM dcyclops -Rebuild -Start).
-      dev       Ephemeral desktop VM for testing services on dcyclops's network.
-
-    dcyclops gets a 512 GB system disk and two 8 TB data disks,
-    which the guest mirrors, and dev a 16 GB disk. All are dynamic VHDX, so
-    each file on E: only grows with the data the guest writes. Data disks
-    missing from an existing VM are added, but an existing system disk is never
-    resized, and any other disk attached to the VM stops the script.
-
-    Creates the VM if it does not exist, or reconciles its configuration if it
-    already exists. Most settings (vCPU count, nested virtualization, static
-    memory, firmware, TPM) can only be changed while the VM is in the Off
-    state. If the VM is running the script stops with a clear message; pass
-    -Force to have it shut down automatically.
-
-    The install ISO is only attached, and the boot order only changed, until
-    the system disk has been installed to (it is still under 1 GB on disk), or
-    when -Reinstall or -Rebuild is given. This prevents a re-run from silently
-    re-triggering the unattended installer (which would wipe every disk) on an
-    already-provisioned VM, yet lets a re-run finish a VM whose first setup
-    failed before the install.
-
-    If creating the VM fails, the script removes the VM and VHDX it created in
-    that run (never anything that existed before), so the command can be
-    retried.
-
-    The ISO boots into the installer with no keypress and wipes every disk, so
-    it must not stay attached. With -Start, the script waits for the installer
-    to power the VM off (up to 30 minutes), detaches the ISO, puts the hard disk
-    first in the boot order and starts the VM again. If the install does not
-    finish, the ISO stays attached and the script warns. Without -Start the ISO
-    stays attached until you detach it by hand after the install.
-
-    -Rebuild (Ephemeral VMs only) turns the VM off, removes it together with
-    its checkpoints and its VHD directory, then creates it again from scratch
-    with the ISO attached and a fresh "pre-os-install" checkpoint. It is
-    refused for VMs with Ephemeral = $false; use -Reinstall there.
-
-    -Destroy (Ephemeral VMs only) does the same removal and stops there. It
-    leaves the switch and NAT, which other VMs share.
-
-    -Compact shuts the VM down, compacts each attached VHDX so it gives back
-    the space the guest has trimmed, and starts the VM again if it was running.
+    A VM with an internet limit gets port ACLs that deny everything except private ranges
+    and the allowlist. A VM without one has its ACLs removed. -Destroy and -Rebuild remove them.
 
 .PARAMETER VM
-    Which VM to manage: dcyclops (ephemeral dev VM) or dev
-    (ephemeral desktop VM). Per-VM name and sizing live in the
-    Desired Configuration section.
+    Which VM to manage: dcyclops (ephemeral dev VM) or dev (ephemeral desktop VM).
 
 .PARAMETER IsoPath
-    Path to the autoinstall ISO to mount in the VM's DVD drive. Required unless
-    -Destroy or -Compact is given.
+    Autoinstall ISO to mount in the VM's DVD drive. Must be on a local disk. Required
+    unless -Destroy, -Compact or -Allowlist is given, and rejected with -Allowlist.
 
 .PARAMETER Force
-    Shut the VM down if it is running so offline-only settings can be applied.
-    The guest is shut down cleanly; the VM is only powered off if that takes
-    longer than 5 minutes.
+    Shut the VM down if it is running so offline-only settings can be applied. It is
+    powered off only if a clean shutdown takes longer than 5 minutes.
 
 .PARAMETER Reinstall
-    Re-attach the ISO and set the DVD as first boot device even on an existing
-    VM. WARNING: on next boot this re-runs the unattended installer.
+    Re-attach the ISO and boot it first, even on an installed VM. WARNING: re-runs the
+    unattended installer, which wipes every disk. Cannot be combined with another action.
 
 .PARAMETER Rebuild
-    Destroy and recreate the VM from scratch: stop it, remove the VM, delete
-    its VHD directory (including checkpoint files), then run the normal create
-    path. Only allowed for dcyclops and dev. WARNING: all VM data is
-    lost.
+    Remove the VM with its checkpoints and VHD directory, then create it again with the
+    ISO attached. Ephemeral VMs only. WARNING: all VM data is lost. Cannot be combined
+    with another action.
 
 .PARAMETER Destroy
-    Turn the VM off, remove it, and delete its folder including every VHD and
-    checkpoint file. Only allowed for dcyclops and dev. WARNING: all VM data is
-    lost.
+    Remove the VM with its checkpoints and VHD directory, keeping the switch and NAT.
+    Ephemeral VMs only. WARNING: all VM data is lost. Cannot be combined with another action.
 
 .PARAMETER Compact
-    Shut the VM down (never powering it off), compact its attached disks, and
-    start it again if this run stopped it. Cannot be combined with -Destroy,
-    -Rebuild or -Reinstall. Run fstrim in the guest first, or there is little to reclaim.
-    A checkpoint's parent disks are left alone, since changing one breaks the
-    chain.
+    Shut the VM down (never powering it off), compact its attached disks and start it
+    again if this run stopped it. Run fstrim in the guest first. Checkpoint parent disks
+    are left alone. Cannot be combined with another action.
 
 .PARAMETER Allowlist
-    Resolve the internet allowlist again and reapply the port ACLs of an existing
-    VM that has an internet limit. Nothing else is changed and the VM may keep
-    running. Cannot be combined with -Destroy, -Compact, -Rebuild or -Reinstall.
-    Needs no -IsoPath.
+    Resolve the internet allowlist again and reapply the port ACLs of an existing VM
+    that has an internet limit. The VM may keep running. Rejects -IsoPath, -Start and
+    -Force. Cannot be combined with another action.
 
 .PARAMETER Start
-    Start the VM after it has been configured, if it is not already running.
-    After an install, also waits for it, detaches the ISO and restarts the VM.
+    Start the VM after configuring it. After an install, also wait for it to finish,
+    detach the ISO and restart the VM.
 
 .EXAMPLE
     .\create-nix-vm.ps1 -VM dcyclops -IsoPath E:\isos\dcyclops-nix-auto.iso -Rebuild -Start
@@ -139,9 +82,6 @@
     .\create-nix-vm.ps1 -VM dcyclops -Allowlist
 
     Refresh the addresses dcyclops may reach on the internet.
-
-.NOTES
-    Run in an elevated PowerShell 7 session (Administrator).
 #>
 
 [CmdletBinding(SupportsShouldProcess = $true)]
@@ -183,10 +123,6 @@ if ($Allowlist)
         throw "-Allowlist only refreshes the port ACLs and cannot be combined with -$($ignored -join ', -')."
     }
 }
-
-# ---------------------------------------------------------------------
-# Desired Configuration
-# ---------------------------------------------------------------------
 
 # Per-VM settings. Ephemeral VMs may be destroyed and recreated with -Rebuild.
 $VMConfigs = @{
@@ -238,6 +174,13 @@ function Get-LabVM
 # bottom of its chain.
 function Get-BaseVhdPath([string]$Path)
 {
+    <#
+    .SYNOPSIS
+    Returns the path of the VHD at the bottom of a checkpoint chain.
+
+    .PARAMETER Path
+    A VHD or checkpoint disk path.
+    #>
     $vhd = Get-VHD -Path $Path
     while ($vhd.ParentPath) { $vhd = Get-VHD -Path $vhd.ParentPath }
     $vhd.Path
@@ -245,6 +188,13 @@ function Get-BaseVhdPath([string]$Path)
 
 function Get-LabDiskDrive([string]$BaseVhdPath)
 {
+    <#
+    .SYNOPSIS
+    Returns the VM's disk drive whose base VHD is the given one, if any.
+
+    .PARAMETER BaseVhdPath
+    Path of the base VHD to look for.
+    #>
     Get-VMHardDiskDrive -VM (Get-LabVM) -ErrorAction SilentlyContinue |
         Where-Object { (Get-BaseVhdPath $_.Path) -eq $BaseVhdPath } |
         Select-Object -First 1
@@ -269,10 +219,10 @@ $LabAdapterAliases = @("vEthernet (NixHomelabDev)")
 # The VM's port ACLs allow these and deny everything else, in both directions.
 $PrivateRanges = @("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
 
-# Outbound only, with return traffic. Names resolve through Cloudflare, as the guest's do,
-# each time the script runs. Let's Encrypt publishes no addresses, so a rerun picks up new ones.
+# Names resolve on each run with plain DNS from $AllowlistResolver (the guest uses DNS over TLS).
+# Let's Encrypt publishes no addresses, so rerun to pick up new ones.
 $InternetAllowlist = @(
-    # DNS over TLS, as in modules/nixos/dns-upstreams.nix
+    # DNS over TLS. These addresses must match modules/nixos/dns-upstreams.nix.
     @{ Remote = "1.1.1.1", "1.0.0.1"; Protocol = "TCP"; Port = 853 }
     # NTS key exchange, then NTP
     @{ Remote = "time.cloudflare.com"; Protocol = "TCP"; Port = 4460 }
@@ -298,10 +248,6 @@ $DataVHDPaths = @(
         1..$VMConfig.DataVHDCount | ForEach-Object { Join-Path $VHDDirectory "$StorageName-data$_.vhdx" }
     }
 )
-
-# ---------------------------------------------------------------------
-# Internet Allowlist
-# ---------------------------------------------------------------------
 
 # Resolves every name up front, so a failed lookup throws before anything is changed.
 function Resolve-LabInternetAllowlist
@@ -343,6 +289,16 @@ function Set-LabInternetAllowlist
         [Parameter(Mandatory)] $Allowed
     )
 
+    <#
+    .SYNOPSIS
+    Replaces a VM network adapter's port ACLs with the private ranges and the allowed endpoints.
+
+    .PARAMETER Adapter
+    The VM network adapter to set the ACLs on.
+
+    .PARAMETER Allowed
+    Endpoints from Resolve-LabInternetAllowlist, each with Address, Protocol and Port.
+    #>
     if (-not $PSCmdlet.ShouldProcess($Name, "Allow only private ranges and $($Allowed.Count) internet endpoints"))
     {
         return
@@ -412,10 +368,6 @@ function Set-LabInternetAllowlist
     }
 }
 
-# ---------------------------------------------------------------------
-# Removal  (ephemeral VMs only)
-# ---------------------------------------------------------------------
-
 function Remove-LabVM
 {
     [CmdletBinding(SupportsShouldProcess = $true)]
@@ -452,8 +404,6 @@ function Remove-LabVM
         Write-Host "VM '$Name' does not exist; nothing to remove." -ForegroundColor Yellow
     }
 
-    # Delete leftover storage (VHD, .avhdx checkpoint files). Never touch
-    # anything outside $VMPath.
     $vmPathFull = [System.IO.Path]::GetFullPath($VMPath).TrimEnd('\', '/')
 
     if ([string]::IsNullOrWhiteSpace($Name) -or -not $VMRoot.StartsWith($vmPathFull + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase))
@@ -475,6 +425,13 @@ function Stop-LabVMGracefully
 {
     param([switch]$TurnOffOnTimeout)
 
+    <#
+    .SYNOPSIS
+    Shuts the VM down cleanly, waiting up to 5 minutes.
+
+    .PARAMETER TurnOffOnTimeout
+    Power the VM off after the timeout instead of throwing.
+    #>
     # A graceful shutdown lets the guest flush its filesystems. Stop-VM can block
     # indefinitely, so run it as a job and poll the state against a deadline.
     Write-Host "Shutting down VM '$Name' (up to 5 minutes)..." -ForegroundColor Cyan
@@ -590,10 +547,6 @@ if ($Compact)
     return
 }
 
-# ---------------------------------------------------------------------
-# Prerequisites
-# ---------------------------------------------------------------------
-
 if (-not $IsoPath)
 {
     throw "-IsoPath is required unless -Destroy, -Compact or -Allowlist is given."
@@ -602,6 +555,13 @@ if (-not $IsoPath)
 # VMMS attaches ISOs as the computer account, which cannot read network shares.
 function Test-NetworkPath([string]$Path)
 {
+    <#
+    .SYNOPSIS
+    Returns whether a path is on a network share.
+
+    .PARAMETER Path
+    The path to check.
+    #>
     # \\server\share, //server/share and \\?\UNC\...; \\?\C:\ is a local path.
     if ($Path -match '^[\\/]{2}' -and $Path -notmatch '^[\\/]{2}[?.][\\/][A-Za-z]:')
     {
@@ -617,9 +577,8 @@ if (Test-NetworkPath $IsoPath)
     throw "-IsoPath must be on a local disk, not a network share ($IsoPath)."
 }
 
-# Resolve the ISO to an absolute path up front: Hyper-V cmdlets and the VMMS
-# service do not share this process's working directory, and $dvd.Path
-# comparisons later assume an absolute path.
+# Absolute, because VMMS doesn't share this process's working directory and $dvd.Path is
+# compared later.
 try
 {
     $IsoPath = (Resolve-Path -LiteralPath $IsoPath).Path
@@ -641,6 +600,16 @@ function Test-CidrOverlap
         [Parameter(Mandatory)][string]$CidrB
     )
 
+    <#
+    .SYNOPSIS
+    Returns whether two IPv4 CIDR ranges overlap.
+
+    .PARAMETER CidrA
+    First range, such as 172.16.0.0/16.
+
+    .PARAMETER CidrB
+    Second range.
+    #>
     $ranges = foreach ($cidr in $CidrA, $CidrB)
     {
         $addr, $len = $cidr -split '/'
@@ -714,10 +683,6 @@ function Assert-Prerequisite
 
 Assert-Prerequisite
 
-# ---------------------------------------------------------------------
-# Network Switch Setup
-# ---------------------------------------------------------------------
-
 function Initialize-NetworkSwitch
 {
     [CmdletBinding(SupportsShouldProcess = $true)]
@@ -740,7 +705,6 @@ function Initialize-NetworkSwitch
 
     $adapterAlias = "vEthernet ($SwitchName)"
 
-    # Wait for adapter
     $adapter = $null
     for ($i = 0; $i -lt 20; $i++)
     {
@@ -821,10 +785,6 @@ function Initialize-LabNat
 Initialize-NetworkSwitch
 Initialize-LabNat
 
-# ---------------------------------------------------------------------
-# Rebuild: tear down so the create path starts fresh
-# ---------------------------------------------------------------------
-
 # Resolved before anything is removed, so a failed lookup cannot leave a rebuilt VM without ACLs.
 if ($VMConfig.LimitInternet)
 {
@@ -835,10 +795,6 @@ if ($Rebuild)
 {
     Remove-LabVM
 }
-
-# ---------------------------------------------------------------------
-# Directory Setup
-# ---------------------------------------------------------------------
 
 if (-not (Test-Path -LiteralPath $VMPath))
 {
@@ -855,10 +811,6 @@ if (-not (Test-Path -LiteralPath $VHDDirectory))
         New-Item -ItemType Directory -Path $VHDDirectory -Force | Out-Null
     }
 }
-
-# ---------------------------------------------------------------------
-# VM Creation / Existence Check
-# ---------------------------------------------------------------------
 
 $currentVm = Get-LabVM
 $vmIsNew = $false
@@ -942,7 +894,6 @@ else
     Write-Host "VM '$Name' already exists (Generation 2). Ensuring configuration..." -ForegroundColor Yellow
 }
 
-# Verify VM exists before proceeding with configuration (e.g. if skipped in WhatIf mode)
 $targetVm = Get-LabVM
 
 if (-not $targetVm)
@@ -967,16 +918,10 @@ if ($misplaced)
     throw "VM '$Name' has files outside '$VMRoot': $($misplaced -join ', ')"
 }
 
-# ---------------------------------------------------------------------
-# Power State Guard
-# ---------------------------------------------------------------------
-# Almost every Set-* below requires the VM to be Off. Fail fast (or stop the
-# VM with -Force) rather than erroring halfway through reconciliation.
-
+# Almost every Set-* below needs the VM Off, so stop here rather than halfway through.
 if ($targetVm.State -ne 'Off')
 {
-    # -Rebuild always yields a new VM, so no -Force is needed (this branch is
-    # only reachable under -WhatIf, where the old VM was not really removed).
+    # -Rebuild needs no -Force: it only gets here under -WhatIf, where the old VM remains.
     if ($Force -or $Rebuild)
     {
         if ($PSCmdlet.ShouldProcess($Name, "Stop VM (currently $($targetVm.State)) to apply offline-only configuration"))
@@ -990,10 +935,6 @@ if ($targetVm.State -ne 'Off')
         throw "VM '$Name' is $($targetVm.State). Stop it first, or re-run with -Force to shut it down automatically."
     }
 }
-
-# ---------------------------------------------------------------------
-# Disks  (dynamic VHDX: they only take the space the guest has written)
-# ---------------------------------------------------------------------
 
 $systemVhd = Get-VHD -Path $VHDPath -ErrorAction SilentlyContinue
 
@@ -1038,10 +979,6 @@ foreach ($dataVhdPath in $DataVHDPaths)
     }
 }
 
-# ---------------------------------------------------------------------
-# Memory
-# ---------------------------------------------------------------------
-
 if ($PSCmdlet.ShouldProcess($Name, "Configure Memory ($($MemoryStartup / 1GB) GB Static)"))
 {
     Set-VMMemory `
@@ -1049,10 +986,6 @@ if ($PSCmdlet.ShouldProcess($Name, "Configure Memory ($($MemoryStartup / 1GB) GB
         -DynamicMemoryEnabled $false `
         -StartupBytes $MemoryStartup
 }
-
-# ---------------------------------------------------------------------
-# CPU & Nested Virtualization
-# ---------------------------------------------------------------------
 
 $proc = Get-VMProcessor -VM (Get-LabVM) -ErrorAction SilentlyContinue
 
@@ -1067,10 +1000,6 @@ if (-not $proc -or $proc.Count -ne $CPUCount -or -not $proc.ExposeVirtualization
     }
 }
 
-# ---------------------------------------------------------------------
-# VM Settings & Checkpoints
-# ---------------------------------------------------------------------
-
 if ($PSCmdlet.ShouldProcess($Name, "Configure VM options & disable automatic checkpoints"))
 {
     Set-VM `
@@ -1080,10 +1009,6 @@ if ($PSCmdlet.ShouldProcess($Name, "Configure VM options & disable automatic che
         -AutomaticStopAction ShutDown `
         -CheckpointType Standard
 }
-
-# ---------------------------------------------------------------------
-# Guest Integration Services
-# ---------------------------------------------------------------------
 
 $disabledServices = Get-VMIntegrationService -VM (Get-LabVM) -ErrorAction SilentlyContinue | Where-Object { -not $_.Enabled }
 
@@ -1097,10 +1022,6 @@ if ($disabledServices)
         }
     }
 }
-
-# ---------------------------------------------------------------------
-# DVD / ISO & Boot Order  (blank system disk, -Rebuild or -Reinstall)
-# ---------------------------------------------------------------------
 
 # Not decided by the checkpoint: it can be deleted, and attaching the ISO to an installed
 # VM would wipe it. A fresh VHDX or .avhdx is a few MB; an installed system is GBs.
@@ -1133,11 +1054,8 @@ if ($applyIso)
     $dvdDrive = Get-VMDvdDrive -VM (Get-LabVM) -ErrorAction SilentlyContinue | Select-Object -First 1
     $diskDrive = Get-LabDiskDrive $VHDPath
 
-    # The ISO boots straight into the unattended installer, which wipes every
-    # disk. A blank disk (new VM or -Rebuild) is put first: it fails to boot
-    # and falls through to the DVD. -Reinstall must boot the DVD over an
-    # existing OS, so it goes first there. Either way the ISO is detached and
-    # the disk put first once the install has powered the VM off (see Start VM).
+    # A blank disk fails to boot and falls through to the DVD; -Reinstall must put the DVD
+    # first to boot over an existing OS.
     if ($Reinstall -and -not ($vmIsNew -or $Rebuild))
     {
         if ($dvdDrive -and $PSCmdlet.ShouldProcess($Name, "Set first boot device to DVD drive"))
@@ -1162,20 +1080,12 @@ else
     Write-Host "Leaving ISO / boot order untouched (existing VM). Pass -Reinstall to re-arm the installer." -ForegroundColor Yellow
 }
 
-# ---------------------------------------------------------------------
-# Secure Boot (Always Disabled)
-# ---------------------------------------------------------------------
-
 if ($PSCmdlet.ShouldProcess($Name, "Disable Secure Boot"))
 {
     Set-VMFirmware `
         -VM (Get-LabVM) `
         -EnableSecureBoot Off
 }
-
-# ---------------------------------------------------------------------
-# Virtual TPM
-# ---------------------------------------------------------------------
 
 $vmSecurity = Get-VMSecurity -VM (Get-LabVM) -ErrorAction SilentlyContinue
 
@@ -1189,10 +1099,6 @@ if (-not $vmSecurity -or -not $vmSecurity.TpmEnabled)
     }
 }
 
-# ---------------------------------------------------------------------
-# Ensure Correct Switch
-# ---------------------------------------------------------------------
-
 $adapter = Get-VMNetworkAdapter -VM (Get-LabVM) -ErrorAction SilentlyContinue | Select-Object -First 1
 
 if ($adapter -and $adapter.SwitchName -ne $SwitchName)
@@ -1205,10 +1111,6 @@ if ($adapter -and $adapter.SwitchName -ne $SwitchName)
     }
 }
 
-# ---------------------------------------------------------------------
-# Internet Allowlist
-# ---------------------------------------------------------------------
-
 foreach ($labAdapter in Get-VMNetworkAdapter -VM (Get-LabVM) -ErrorAction SilentlyContinue)
 {
     if ($VMConfig.LimitInternet)
@@ -1220,14 +1122,9 @@ foreach ($labAdapter in Get-VMNetworkAdapter -VM (Get-LabVM) -ErrorAction Silent
     }
     elseif ($PSCmdlet.ShouldProcess($Name, "Remove port ACLs"))
     {
-        # The VM may have been created while it was still limited.
         Get-VMNetworkAdapterExtendedAcl -VMNetworkAdapter $labAdapter | Remove-VMNetworkAdapterExtendedAcl
     }
 }
-
-# ---------------------------------------------------------------------
-# Pre-OS Install Checkpoint  (same cases as the ISO)
-# ---------------------------------------------------------------------
 
 if ($applyIso)
 {
@@ -1247,10 +1144,6 @@ if ($applyIso)
     }
 }
 
-# ---------------------------------------------------------------------
-# Verify Required Features
-# ---------------------------------------------------------------------
-
 if (-not $WhatIfPreference)
 {
     $problems = @(
@@ -1263,10 +1156,6 @@ if (-not $WhatIfPreference)
         throw "VM '$Name' is not configured as required: $($problems -join '; ')"
     }
 }
-
-# ---------------------------------------------------------------------
-# Summary Output
-# ---------------------------------------------------------------------
 
 Write-Host ""
 Write-Host "=====================================" -ForegroundColor Green
@@ -1312,10 +1201,6 @@ Get-VMIntegrationService -VM (Get-LabVM) |
 Get-VMSnapshot -VM (Get-LabVM) |
     Select-Object Name, CreationTime |
     Format-Table -AutoSize
-
-# ---------------------------------------------------------------------
-# Start VM
-# ---------------------------------------------------------------------
 
 if ($Start)
 {
