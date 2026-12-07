@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 # secrets.sh init <host>
+# secrets.sh set-password <host> <user>
 # secrets.sh keygen <host>
-# secrets.sh check <host> <target>
+# secrets.sh check <host> [<target>]
 # secrets.sh push <host> <target>
-# Manages secrets/<host>.yaml. A host decrypts it with a fixed age key that survives
+# Manages secrets/<host>.yaml. A host decrypts it with a fixed post-quantum age key that survives
 # reinstalls. keygen creates it once, encrypted for the admin key, outside the repo, and sets
 # it as the host's recipient in .sops.yaml. push pins the host's SSH host key in known_hosts
-# after the user compares its fingerprint with the host's console, then installs the key.
+# after the user compares its fingerprint with the host's console, then installs the key with the
+# host's install-age-key command, which sets the login passwords too. Login password hashes live
+# in the file as login-password-<user>. check without a target only checks the file, which is
+# what an ISO build needs: the ISO installs the file as it is then.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -19,7 +23,7 @@ admin_identity=${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}
 remote_key=/var/lib/sops-nix/key.txt
 
 usage() {
-    echo "usage: $0 <init|keygen> <host> | $0 <check|push> <host> <target>" >&2
+    echo "usage: $0 <init|keygen> <host> | $0 set-password <host> <user> | $0 push <host> <target> | $0 check <host> [<target>]" >&2
     exit 2
 }
 
@@ -38,6 +42,42 @@ rule='.creation_rules[] | select(.path_regex == "^secrets/" + strenv(HOST) + "\\
 
 need() {
     command -v "$1" > /dev/null || die "$1 is missing: enter the dev shell with 'nix develop'"
+}
+
+# Sets login_users to the accounts that can log in to the hosts.
+read_login_users() {
+    need nix
+    local out
+    out=$(nix eval --raw --file modules/nixos/login-users.nix --apply 'builtins.concatStringsSep "\n"') ||
+        die "could not read modules/nixos/login-users.nix"
+    mapfile -t login_users <<< "$out"
+}
+
+# Sets answer to a value typed twice, without showing it.
+prompt_twice() {
+    local second
+    IFS= read -r -s -p "$1 for $host: " answer || die "no answer: nothing was changed"
+    echo >&2
+    IFS= read -r -s -p "Repeat it: " second || die "no answer: nothing was changed"
+    echo >&2
+    [ -n "$answer" ] || die "$1 is empty: nothing was changed"
+    [ "$answer" = "$second" ] || die "the two entries differ: nothing was changed"
+}
+
+# Sets answer to the yescrypt hash of a login password typed twice, if it is strong enough.
+prompt_login_hash() {
+    need mkpasswd
+    prompt_twice "login password of $1"
+    if [ "${#answer}" -lt 15 ] || [[ ! $answer =~ [A-Z] ]] || [[ ! $answer =~ [a-z] ]] || [[ ! $answer =~ [0-9] ]] || [[ ! $answer =~ [^A-Za-z0-9] ]]; then
+        die "Use at least 15 characters with upper and lower case, a digit and a symbol: a leaked copy of the encrypted hash can be cracked offline, so only the password protects it"
+    fi
+    answer=$(printf %s "$answer" | mkpasswd --method=yescrypt --stdin)
+    [[ $answer == \$y\$* ]] || die "could not hash the password"
+}
+
+# Prints a YAML entry with a single-quoted string, where a ' is written as ''.
+yaml_entry() {
+    printf "%s: '%s'" "$1" "${2//"'"/"''"}"
 }
 
 # Sets target and addr from a host or user@host argument.
@@ -61,7 +101,7 @@ find_known_hosts() {
 read_pin() {
     pinned=
     [ -f "$known_hosts" ] || return 0
-    pinned=$(ssh-keygen -F "$addr" -f "$known_hosts" | awk '$1 !~ /^#/ && $2 == "ssh-ed25519" { print $2, $3; exit }' || true)
+    pinned=$(ssh-keygen -F "$addr" -f "$known_hosts" | awk '$1 !~ /^#/ && $2 == "ssh-mldsa44-ed25519" { print $2, $3; exit }' || true)
 }
 
 # Sets host_recipient to the recipient commented "host" in .sops.yaml, or empty if there is none.
@@ -81,13 +121,13 @@ pin_and_connect() {
         echo "SSH host key pinned for $addr:" >&2
     else
         # Only the type and key are kept, so nothing the host sends can reach the terminal.
-        pinned=$(ssh-keyscan -T 10 -t ed25519 "$addr" 2> /dev/null | awk '$2 == "ssh-ed25519" { print $2, $3; exit }')
-        [[ $pinned =~ ^ssh-ed25519\ AAAA[A-Za-z0-9+/]+={0,2}$ ]] || die "could not fetch a valid SSH host key from $addr"
+        pinned=$(ssh-keyscan -T 10 -t mldsa44-ed25519 "$addr" 2> /dev/null | awk '$2 == "ssh-mldsa44-ed25519" { print $2, $3; exit }')
+        [[ $pinned =~ ^ssh-mldsa44-ed25519\ AAAA[A-Za-z0-9+/]+={0,2}$ ]] || die "could not fetch a valid SSH host key from $addr"
         echo "Fetched SSH host key of $addr:" >&2
         fetched=1
     fi
     printf '%s\n' "$pinned" | ssh-keygen -lf /dev/stdin >&2
-    echo "Compare it with 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub' on the host's console." >&2
+    echo "Compare it with 'ssh-keygen -lf /etc/ssh/ssh_host_mldsa44_ed25519_key.pub' on the host's console." >&2
     read -r -p "Does it match? [y/N] " answer || die "no answer: nothing was changed"
     [[ ${answer,,} == y || ${answer,,} == yes ]] || die "not confirmed: nothing was changed"
     if [ -n "$fetched" ]; then
@@ -111,17 +151,16 @@ case "$action" in
         need yq
         [ ! -e "$file" ] || die "$file exists: edit it with 'sops $file'"
         grep -q "path_regex: ^secrets/$host\\\\.yaml\\$" .sops.yaml || die "no rule for $file in .sops.yaml"
+        read_login_users
         # The plaintext only exists in variables, and as a pipe into sops.
         yaml=
         for name in "${names[@]}"; do
-            IFS= read -r -s -p "$name for $host: " first || die "no answer: nothing was created"
-            echo >&2
-            IFS= read -r -s -p "Repeat it: " second || die "no answer: nothing was created"
-            echo >&2
-            [ -n "$first" ] || die "$name is empty: nothing was created"
-            [ "$first" = "$second" ] || die "the two $name entries differ: nothing was created"
-            # A single-quoted YAML string, where a ' is written as ''.
-            yaml+="$name: '${first//"'"/"''"}'"$'\n'
+            prompt_twice "$name"
+            yaml+=$(yaml_entry "$name" "$answer")$'\n'
+        done
+        for login in "${login_users[@]}"; do
+            prompt_login_hash "$login"
+            yaml+=$(yaml_entry "login-password-$login" "$answer")$'\n'
         done
         tmp=$(mktemp "secrets/.$host.XXXXXX")
         trap 'rm -f "$tmp"' EXIT
@@ -135,6 +174,19 @@ case "$action" in
             echo "Created $file for the admin key only. Run 'just secrets-keygen $host' to add $host's key."
         fi
         ;;
+    set-password)
+        [ $# -eq 3 ] || usage
+        need sops
+        login=$3
+        read_login_users
+        printf '%s\n' "${login_users[@]}" | grep -Fxq -- "$login" ||
+            die "$login is not a login user: pick one of ${login_users[*]}"
+        [ -f "$file" ] || die "no $file: run 'just secrets-init $host'"
+        prompt_login_hash "$login"
+        # The hash goes to sops through a pipe, so it never reaches the disk or a command line.
+        sops set --value-file "$file" "[\"login-password-$login\"]" <(printf '"%s"' "$answer")
+        echo "Set $login's password in $file. It takes effect at the next 'just secrets-push $host', or deploy for a host that has its key."
+        ;;
     keygen)
         [ $# -eq 2 ] || usage
         need age
@@ -145,9 +197,9 @@ case "$action" in
         export HOST=$host
         [ -n "$(yq "$rule" .sops.yaml)" ] || die "no rule for $file in .sops.yaml"
         # The plaintext key only exists in variables and pipes.
-        secret=$(age-keygen 2> /dev/null)
+        secret=$(age-keygen -pq 2> /dev/null)
         key=$(printf '%s\n' "$secret" | age-keygen -y)
-        [[ $key =~ ^age1[a-z0-9]{58}$ ]] || die "could not generate an age key"
+        [[ $key =~ ^age1pq1[a-z0-9]+$ ]] || die "could not generate an age key"
         mapfile -t admins < <(yq "$rule"' | .[] | select(line_comment != "host")' .sops.yaml)
         [ ${#admins[@]} -gt 0 ] || die "no admin recipient for $file in .sops.yaml"
         recipients=()
@@ -186,12 +238,17 @@ case "$action" in
         echo "Commit .sops.yaml and $file, then run 'just secrets-push $host'."
         ;;
     check)
-        [ $# -eq 3 ] || usage
+        [ $# -eq 2 ] || [ $# -eq 3 ] || usage
         [ -f "$file" ] || die "no $file: run 'just secrets-init $host'"
         read_host_recipient
         [ -n "$host_recipient" ] || die "no key for $host in .sops.yaml: run 'just secrets-keygen $host'"
         grep -Fq "recipient: $host_recipient" "$file" ||
             die "$file isn't encrypted for $host's key ($host_recipient): run 'just secrets-keygen $host'"
+        read_login_users
+        for login in "${login_users[@]}"; do
+            grep -q "^login-password-$login:" "$file" || die "$file has no login password for $login: run 'just set-password $host $login'"
+        done
+        [ $# -eq 3 ] || exit 0
         need ssh-keygen
         parse_target "$3"
         find_known_hosts
@@ -207,24 +264,22 @@ case "$action" in
         need yq
         [ -f "$key_file" ] || die "no $key_file: run 'just secrets-keygen $host'"
         read_host_recipient
-        # The plaintext key only exists in variables and pipes.
+        # The plaintext key only exists in variables and pipes. The key file also holds comment lines.
         secret=$(age -d -i "$admin_identity" "$key_file") || die "could not decrypt $key_file with $admin_identity"
-        [ "$(printf '%s\n' "$secret" | age-keygen -y)" = "$host_recipient" ] ||
+        # Split so the pre-commit secrets check does not take it for a key.
+        prefix='AGE-SECRET''-KEY-PQ-1'
+        identity=$(printf '%s\n' "$secret" | grep -x "${prefix}[A-Z0-9]*") || die "$key_file holds no post-quantum age secret key"
+        [ "$(printf '%s\n' "$identity" | age-keygen -y)" = "$host_recipient" ] ||
             die "$key_file doesn't match $host's recipient in .sops.yaml: run 'just secrets-keygen $host'"
         pin_and_connect "$3"
-        # The key is written to the host's tmpfs first, then installed by root.
+        # The host's install-age-key refuses to replace a key, and gets the key on stdin. A sudo rule
+        # lets it run without a password, so a host with no passwords yet can be set up.
+        rc=0
         # shellcheck disable=SC2086
-        remote_tmp=$(printf '%s\n' "$secret" | ssh $NIX_SSHOPTS -- "$target" \
-            '[ -n "$XDG_RUNTIME_DIR" ] && umask 077 && f=$(mktemp "$XDG_RUNTIME_DIR/sops-key.XXXXXX") && cat > "$f" && echo "$f"') ||
-            die "could not copy the key to $target"
-        # shellcheck disable=SC2086
-        remove_remote_tmp() { ssh $NIX_SSHOPTS -- "$target" rm -f "'$remote_tmp'" || true; }
-        [[ $remote_tmp =~ ^/run/user/[0-9]+/sops-key\.[A-Za-z0-9]+$ ]] || die "unexpected temporary file on $target: $remote_tmp"
-        trap remove_remote_tmp EXIT
-        # shellcheck disable=SC2086
-        ssh -t $NIX_SSHOPTS -- "$target" "sudo install -d -m 755 /var/lib/sops-nix && sudo install -m 600 -o root -g root '$remote_tmp' $remote_key" ||
-            die "could not install the key on $target"
-        echo "Installed $host's key at $remote_key. Deploy it with 'just deploy $host'."
+        printf '%s\n' "$identity" | ssh $NIX_SSHOPTS -- "$target" sudo -n /run/current-system/sw/bin/install-age-key || rc=$?
+        [ "$rc" -ne 3 ] || die "$host already has a key at $remote_key. If it has no login password yet (a fresh install), the way out is a reinstall from an ISO built after 'just secrets-keygen $host': 'just vm rebuild $host'. Otherwise remove the key with 'sudo rm $remote_key' on the host, then push again"
+        [ "$rc" -eq 0 ] || die "could not install the key on $target"
+        echo "Installed $host's key at $remote_key and set its login passwords. Deploy it with 'just deploy $host'."
         ;;
     *) usage ;;
 esac

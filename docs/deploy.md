@@ -32,9 +32,10 @@ every recipe that connects to a host uses it. A new host needs only its prefix: 
 
 Connections from `just` log in as `captain` and offer only the private key
 `~/.ssh/nix-homelab-control-node.key`, which matches the public key in
-`modules/nixos/common.nix`. They give up after 10 seconds, drop a dead connection after about a minute (`ServerAliveInterval=15`
-and `ServerAliveCountMax=3`), and share one connection per host
-for a minute, so a deploy stays under the host's SSH rate limit. Host keys are checked
+`modules/nixos/common.nix`. Both are `ssh-mldsa44-ed25519`, and `just` offers, and the
+hosts accept, only post-quantum key exchange. They give up after 10 seconds, drop a dead connection after
+about a minute (`ServerAliveInterval=15` and `ServerAliveCountMax=3`), and share one
+connection per host for a minute, so a deploy stays under the host's SSH rate limit. Host keys are checked
 strictly: see [SSH host keys](networking.md#ssh-host-keys).
 
 ## Signing

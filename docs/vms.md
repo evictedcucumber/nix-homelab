@@ -40,7 +40,7 @@ wildcards.
 ## The install ISO
 
 The ISO installs the SSH key from `modules/nixos/common.nix`, which is the only way in over
-SSH, and sets the user passwords from `users/<name>.hash` for the VM's console. It
+SSH, but sets no passwords: those arrive with `just secrets-push`. It
 **wipes the VM's disks with no prompt**, then powers the VM off. `just vm create` waits for
 that, detaches the ISO and starts the VM from its disk. If the install doesn't finish in
 30 minutes, `just vm create` detaches the ISO and fails. The ISO refuses to run in any VM but its

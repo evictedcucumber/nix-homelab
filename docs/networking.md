@@ -38,7 +38,7 @@ which VMs are limited.
 
 | Endpoint                                                               | Port              | For              |
 | ---------------------------------------------------------------------- | ----------------- | ---------------- |
-| `1.1.1.1`, `1.0.0.1`, `9.9.9.9`, `149.112.112.112`                     | TCP 853           | DNS over TLS     |
+| `1.1.1.1`, `1.0.0.1`                                                   | TCP 853           | DNS over TLS     |
 | `time.cloudflare.com`                                                  | TCP 4460, UDP 123 | NTS and NTP      |
 | `api.cloudflare.com`                                                   | TCP 443           | DNS-01 challenge |
 | `acme-v02.api.letsencrypt.org`, `acme-staging-v02.api.letsencrypt.org` | TCP 443           | Certificates     |
@@ -69,7 +69,7 @@ Get-VM | Where-Object Name -eq '[nix] dcyclops.homelab.zezura.cc' | Get-VMNetwor
 touches `~/.ssh/known_hosts`. It refuses a host whose key is unknown or has changed. The
 only way a key is pinned is `just secrets-push <host>`: it fetches the key with
 `ssh-keyscan`, shows its fingerprint, and writes the file only after you confirm it matches
-`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the host's console.
+`ssh-keygen -lf /etc/ssh/ssh_host_mldsa44_ed25519_key.pub` on the host's console.
 
 A reinstall changes the key, so `just vm create` and `just vm rebuild` remove the old one.
 After any install, run `just secrets-push <host>` before `just deploy`, `just reboot` or

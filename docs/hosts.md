@@ -33,8 +33,7 @@ alongside it. Both labs use the same FQDN, and only the Hyper-V VM names differ:
 | `modules/containers/` | The container framework, the in-container modules, and each container |
 | `home/`           | Home Manager config for each user                                        |
 | `scripts/`        | `deploy.sh`, `secrets.sh`, `check-secrets.sh`, and Hyper-V network and VM setup |
-| `secrets/`        | Per-host sops files holding the service passwords                        |
-| `users/`          | Login password hashes, one `<user>.hash` each, created by `just set-password` |
+| `secrets/`        | Per-host sops files holding the service passwords and login password hashes |
 | `keys/`           | Public halves of the deploy signing keys                                 |
 | `treefmt.nix`     | Formatters and linters run by `nix fmt`                                  |
 | `justfile`        | Common commands                                                          |
@@ -50,10 +49,12 @@ alongside it. Both labs use the same FQDN, and only the Hyper-V VM names differ:
 | `riley`   | 2000        | No                 | Password at the console only        |
 
 `root` still exists, because NixOS needs it, but its password is locked (`!`) and its SSH
-login is off. Passwords come from [`users/<name>.hash`](secrets.md#secrets-and-passwords), and
+login is off. Passwords come from [`secrets/<host>.yaml`](secrets.md#secrets-and-passwords), so
+a fresh host has none until `just secrets-push` installs its age key.
 `users.mutableUsers = false` makes every activation reset them, so `passwd` changes don't
-last. Use `sudo` from `captain` instead. Emergency mode needs the
-root password, so it won't open. To recover from a bad deploy, boot an earlier
+last. Use `sudo` from `captain` instead, which asks for the password except for the one
+command, `install-age-key`, that `just secrets-push` runs. Emergency mode needs the root
+password, so it won't open. To recover from a bad deploy, boot an earlier
 generation from the boot menu.
 
 SSH only accepts public keys, and only for `captain`. Keys must be set in
@@ -84,11 +85,12 @@ and forwards inbound DNS and web traffic for its extra addresses to
 [Technitium](containers.md#technitium-dns-server) and
 [Caddy](containers.md#caddy).
 
-DNS goes from `systemd-resolved` to `dnsdist`, which sends it over TLS to Cloudflare, or
-to Quad9 while Cloudflare is down, and returns to Cloudflare when it recovers. There's no
-plain DNS fallback, and the firewall blocks outbound port 53. `chrony` uses
-`time.cloudflare.com` over NTS. Containers don't use it: they resolve through
-[Technitium](containers.md#technitium-dns-server).
+DNS goes from `systemd-resolved` to `dnsdist`, which sends it over TLS 1.3 with
+post-quantum key exchange only (`modules/nixos/openssl-pq.cnf`) to Cloudflare,
+failing over from `1.1.1.1` to `1.0.0.1` and returning when the first recovers. Quad9 is
+not used because it lacks post-quantum key exchange. There's no plain DNS fallback, and
+the firewall blocks outbound port 53. `chrony` uses `time.cloudflare.com` over NTS.
+Containers don't use it: they resolve through [Technitium](containers.md#technitium-dns-server).
 
 ### Logs
 

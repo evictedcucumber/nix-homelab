@@ -1,7 +1,7 @@
 # Checks
 
 `just check` runs `nix flake check`: it checks formatting and evaluates every host and
-output. The hosts fail to evaluate until `users/*.hash` exist.
+output. A host fails to evaluate while its secrets file lacks the login passwords.
 
 ## Pre-commit checks
 

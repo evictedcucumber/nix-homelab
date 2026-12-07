@@ -5,8 +5,8 @@ NixOS homelab managed with a Nix flake, and deployed over SSH from the control n
 ## Install
 
 On a new machine, follow [`docs/manual-setup.md`](docs/manual-setup.md): passwords, keys,
-backups and installs. The hosts fail to evaluate until `users/captain.hash` and
-`users/riley.hash` exist.
+backups and installs. A host fails to evaluate until its secrets file holds the login
+passwords.
 
 ## Build
 
@@ -31,10 +31,10 @@ Run `just` to list the recipes:
 | `just check`                           | Run `nix flake check`                        |
 | `just update [input]`                  | Update flake inputs                          |
 | `just build <host>`                    | Build a host's system without activating it  |
-| `just set-password <user>`             | Write a login password's hash to `users/`    |
+| `just set-password <host> <user>`      | Set a login password in a host's secrets file |
 | `just secrets-init <host>`             | Create a host's secrets file, never replacing |
 | `just secrets-keygen <host>`           | Make a host's age key, once per host         |
-| `just secrets-push <host>`             | Pin a host's SSH key and copy its age key there |
+| `just secrets-push <host>`             | Pin a host's SSH key and install its age key there |
 | `just signing-key`                     | Create the deploy signing key if missing     |
 | `just harden-keys`                     | Make the control node's keys readable only by you |
 | `just vulnix <host>`                   | Scan a host's closure for known CVEs         |
@@ -74,3 +74,4 @@ just deploy dcyclops
 | [`secrets.md`](docs/secrets.md)                  | Service secrets and login passwords                       |
 | [`packages.md`](docs/packages.md)                | Adding packages, and taking one from stable               |
 | [`checks.md`](docs/checks.md)                    | `just check`, pre-commit checks and the vulnerability scan |
+| [`post-quantum.md`](docs/post-quantum.md)        | What uses post-quantum crypto, and what is still waiting   |

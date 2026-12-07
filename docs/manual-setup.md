@@ -22,12 +22,12 @@ which is why a standalone NixOS control node can't manage any host yet. See
 
 | Secret                       | Path, on the control node                                  | Keep it                              |
 | ---------------------------- | ---------------------------------------------------------- | ------------------------------------ |
-| Admin age key                | `~/.config/sops/age/keys.txt`                              | Password manager                     |
+| Admin age key                | `~/.config/sops/age/keys.txt`                              | Password manager, password set       |
 | Host age keys                | `~/.config/nix-homelab/hosts/<host>.age`                   | Backup, encrypted for the admin key  |
 | Control-node SSH key         | `~/.ssh/nix-homelab-control-node.key`                      | Password manager, passphrase set     |
 | Main deploy signing key      | `~/.config/nix-homelab/signing.key`                        | Password manager                     |
 | Backup deploy signing key    | Not on the control node                                    | Password manager only, never on disk |
-| Login and service passwords  | `users/*.hash` (public), `secrets/<host>.yaml` (encrypted) | In git, and the passwords in the password manager |
+| Login and service passwords  | `secrets/<host>.yaml` (encrypted)                          | In git, and the passwords in the password manager |
 
 ## 1. Control node, once
 
@@ -78,10 +78,12 @@ For the MSI install instead, pass its path, such as
 **On:** control node.
 
 `just` offers only this key, and its public half in `modules/nixos/common.nix` is the only
-way in over SSH. It is also baked into the install ISO.
+way in over SSH. It is also baked into the install ISO. SSH and age use post-quantum hybrid
+keys. Nix store signing (Ed25519) and password hashes (yescrypt) stay classical, because
+neither has a post-quantum option.
 
 ```bash
-ssh-keygen -t ed25519 -f ~/.ssh/nix-homelab-control-node.key -C nix-homelab-control-node
+ssh-keygen -t mldsa44-ed25519 -f ~/.ssh/nix-homelab-control-node.key -C nix-homelab-control-node
 ```
 
 Give it a passphrase. To add one to an existing key:
@@ -90,21 +92,35 @@ Give it a passphrase. To add one to an existing key:
 ssh-keygen -p -f ~/.ssh/nix-homelab-control-node.key
 ```
 
-Back the private key up.
+Paste the contents of `~/.ssh/nix-homelab-control-node.key.pub` into captain's
+`openssh.authorizedKeys.keys` in `modules/nixos/common.nix`. Evaluation fails until a key is
+there. Back the private key up.
 
 ### Admin age key
 
 **On:** control node.
 
-Edits secrets. Its public half is the first recipient in `.sops.yaml`. Restore the file from
-your backup on a new machine:
+Edits secrets. Its public half is the first recipient in `.sops.yaml`. The file is
+encrypted with a password, which sops and the secrets recipes ask for each time they use it.
+Make it once, so the key never touches the disk unencrypted:
 
 ```bash
 mkdir -p ~/.config/sops/age
 ```
 
-Copy the backup to `~/.config/sops/age/keys.txt`. Back it up whenever it changes. See
-[Admin age key lost](#admin-age-key-lost) if there is no backup.
+```bash
+age-keygen -pq | age -p -a -o ~/.config/sops/age/keys.txt
+```
+
+It prints the public key. To print it again:
+
+```bash
+age -d ~/.config/sops/age/keys.txt | age-keygen -y
+```
+
+Back up the file and its password. On a new machine, copy the backup to
+`~/.config/sops/age/keys.txt`. See [Admin age key lost](#admin-age-key-lost) if there is no
+backup.
 
 ### Deploy signing key
 
@@ -132,35 +148,7 @@ nix key generate-secret --key-name nix-homelab-3
 Store that offline, swap `keys/nix-homelab-signing-backup.pub` for its public half
 (`nix key convert-secret-to-public`), commit and deploy.
 
-## 2. Repo, once
-
-### Login passwords
-
-**On:** control node.
-
-The hosts fail to evaluate until `users/captain.hash` and `users/riley.hash` exist. The
-directory is created by the first run. Each run asks twice for a password of 15 or more
-characters with upper case, lower case, a digit and a symbol, and writes a yescrypt hash:
-
-```bash
-just set-password captain
-```
-
-```bash
-just set-password riley
-```
-
-The hashes are public because the repo is, so anyone can guess the password offline. Use a
-long random password from a password manager, and keep it there. Flakes only see tracked
-files:
-
-```bash
-git add users/captain.hash users/riley.hash
-```
-
-Commit them. Run `just set-password <user>` again to change one, then deploy.
-
-## 3. Per host
+## 2. Per host
 
 ### Service secrets
 
@@ -168,19 +156,44 @@ Commit them. Run `just set-password <user>` again to change one, then deploy.
 
 If `secrets/<host>.yaml` is missing, create it, encrypted for the admin key, and for the
 host's key too if `just secrets-keygen <host>` already ran. It asks
-twice for the Technitium admin password and for the Cloudflare API token, so generate them in
-your password manager and keep them there. It never replaces a file. `secrets/dcyclops.yaml`
-already exists.
+twice for the Technitium admin password, the Cloudflare API token and the `captain` and
+`riley` login passwords. Generate them in your password manager and keep them there. A login
+password needs 15 or more characters with upper case, lower case, a digit and a symbol, and is
+stored as a yescrypt hash. It never replaces a file. `secrets/dcyclops.yaml` already exists.
+A host fails to evaluate while its file lacks a login password.
 
 ```bash
 just secrets-init <host>
 ```
 
+To add or change a login password later, then commit and deploy:
+
+```bash
+just set-password <host> <user>
+```
+
+### Host age key
+
+**On:** control node.
+
+A host decrypts `secrets/<host>.yaml` with its own age key. Make it once per host. It refuses
+if the key file exists:
+
+```bash
+just secrets-keygen dcyclops
+```
+
+Then commit `.sops.yaml` and `secrets/<host>.yaml`, before you build the ISO: the ISO installs the
+secrets file as it is then, and a host whose file isn't encrypted for its key can't set its
+login passwords after the push. `just iso` and `just vm create` refuse a file that isn't
+encrypted for the host's key.
+
 ### Install a VM
 
 Do this once per VM, on the Hyper-V PC, from NixOS-WSL. The ISO installs the SSH key from
-`modules/nixos/common.nix`, and sets the console passwords from `users/<name>.hash`, so do
-[Login passwords](#login-passwords) first.
+`modules/nixos/common.nix`, but no login passwords: a fresh VM has none, even at the console,
+until you [push the key](#push-the-key-and-deploy). Do [Service secrets](#service-secrets)
+and the [host age key](#host-age-key) first, and commit them.
 
 1. **On:** control node (NixOS-WSL), then Windows. Build the ISO, then create and start the
    VM. Approve the UAC prompt on the Windows desktop, because the scripts in
@@ -208,19 +221,12 @@ Do this once per VM, on the Hyper-V PC, from NixOS-WSL. The ISO installs the SSH
 To throw away `dcyclops` and start again, run `just vm rebuild dcyclops` on the control
 node (NixOS-WSL), then Windows. See [vms.md](vms.md#rebuild-destroy-and-compact), and
 [Changing the disk layout](vms.md#changing-the-disk-layout) for when a reinstall is needed.
+A host installed from an earlier version of this repo is reinstalled the same way.
 
 ### Push the key and deploy
 
 **On:** control node, except the fingerprint check, which is on the host console. Pushing
 or deploying to `dcyclops` needs NixOS-WSL.
-
-A host decrypts `secrets/<host>.yaml` with its own age key. Make it once per host, then
-commit `.sops.yaml` and `secrets/<host>.yaml` (if it exists). It refuses if the key file
-exists:
-
-```bash
-just secrets-keygen dcyclops
-```
 
 A new install doesn't have the key, so push it after every install, including
 `just vm rebuild`, and before any deploy, reboot or compact, which refuse a host whose SSH
@@ -231,9 +237,13 @@ just secrets-push dcyclops
 ```
 
 It shows the host's SSH key fingerprint. On the host console, run
-`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` and compare, then answer yes to pin the
-key. It then copies the age key to `/var/lib/sops-nix/key.txt` on the host, with one sudo
-prompt. See [After a reinstall](secrets.md#secrets-and-passwords). Then deploy:
+`ssh-keygen -lf /etc/ssh/ssh_host_mldsa44_ed25519_key.pub` and compare, then answer yes to pin the
+key. It then installs the age key at `/var/lib/sops-nix/key.txt` on the host as `captain`,
+with no sudo password, which sets the login passwords. If the host already has a key, push
+refuses. A fresh install with no login password yet needs a reinstall (`just vm rebuild
+dcyclops`) from an ISO built after the [host age key](#host-age-key). Otherwise remove
+`/var/lib/sops-nix/key.txt` on the host with `sudo`, then push again. See
+[After a reinstall](secrets.md#secrets-and-passwords). Then deploy:
 
 ```bash
 just deploy dcyclops
@@ -241,34 +251,12 @@ just deploy dcyclops
 
 Deploy later changes to a VM first.
 
-### Move an existing host here
-
-**On:** control node.
-
-For a host already installed from an earlier version of this repo, such as `dcyclops`
-before the password and secrets changes: it has `captain`, accepts the control
-node's SSH key, and has the current disk layout (see
-[vms.md](vms.md#changing-the-disk-layout)). A host without those is reinstalled from the
-ISO instead. Run the steps in this order. Steps 2 and 4 need NixOS-WSL for a VM.
-
-1. Run `just set-password` for `captain` and `riley`, and commit. Evaluation fails without
-   them.
-2. `just secrets-keygen <host>`, commit, then `just secrets-push <host>`.
-3. If `secrets/<host>.yaml` lacks `technitium-admin-password` or `cloudflare-dns-api-token`,
-   add it with `sops secrets/<host>.yaml`, and commit. The Technitium one is a random
-   password, the other a [Cloudflare token](secrets.md#secrets-and-passwords). The deploy
-   fails without them.
-4. `just deploy <host>`. The sudo prompt wants `captain`'s old password, because nothing is
-   activated yet.
-5. Afterwards, the Technitium admin password is the sops one, and `captain`'s sudo
-   password is the one from `users/captain.hash`.
-
-## 4. Recurring
+## 3. Recurring
 
 | When                              | Where                                       | Do                                                                |
 | --------------------------------- | ------------------------------------------- | ----------------------------------------------------------------- |
 | After a NixOS-WSL restart         | Control node (NixOS-WSL), then Windows      | `just vm forwarding enable`, [as explained here](networking.md)   |
-| Changing a login password         | Control node                                | `just set-password <user>`, commit, deploy                        |
+| Changing a login password         | Control node                                | `just set-password <host> <user>`, commit, deploy                 |
 | Changing a service password       | Control node                                | [Edit the secrets](#service-passwords), deploy                    |
 | After reinstalling a host         | Control node, and host console              | [Push the key and deploy](#push-the-key-and-deploy)               |
 | After a compromise                | Control node                                | [Rotate the secrets](#after-a-compromise)                         |
@@ -298,13 +286,14 @@ on the host.
 **On:** control node.
 
 Pushing the key doesn't change the values, and the old ciphertext stays in git history.
-After reinstalling a compromised host, or if a key leaked, delete the host's key file in
-`~/.config/nix-homelab/hosts/`, run `just secrets-keygen <host>`, commit, run
-`just secrets-push <host>` and deploy. Then change the values with
+If a key leaked, or to reinstall a compromised host, delete the host's key file in
+`~/.config/nix-homelab/hosts/`, run `just secrets-keygen <host>` and commit. Then reinstall with
+`just vm rebuild <host>`, which builds a fresh ISO, run `just secrets-push <host>` and deploy.
+Then change the values with
 `sops secrets/<host>.yaml` and deploy again. If the backup signing key was used on an untrusted
 machine or leaked, replace it as in [Deploy signing key](#deploy-signing-key).
 
-## 5. Recovery
+## 4. Recovery
 
 ### Main signing key leaked or lost
 
@@ -357,10 +346,10 @@ public key. A normal deploy can't deliver the new key, so:
 Nobody can edit the secrets. The only fix is a new key, new secrets files and new passwords
 everywhere:
 
-1. Make a new key, and back it up:
+1. Make a new key with a password, as in [Admin age key](#admin-age-key), and back it up:
 
    ```bash
-   age-keygen -o ~/.config/sops/age/keys.txt
+   age-keygen -pq | age -p -a -o ~/.config/sops/age/keys.txt
    ```
 
 2. Replace the admin recipient (the first one) in `.sops.yaml` with its public key.
