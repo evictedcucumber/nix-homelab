@@ -4,14 +4,15 @@
     Run a script from this folder elevated, for callers that aren't, such as WSL.
 
 .DESCRIPTION
-    Shows a UAC prompt, runs the script in its own window, then prints its output
-    here and exits non-zero if it failed.
+    Shows a UAC prompt and runs the script in its own window. Its output appears here
+    only when the elevated run ends, and this script exits with its exit code.
 
-    The script runs from a temporary copy on the Windows disk, which is deleted
-    afterwards, because an elevated process may not be able to read a WSL path.
-    The elevated process only runs the copy if it still has the original's hash.
-    It also locks the folder to administrators (read-only for you) before it writes
-    the log there, so a process of yours cannot redirect that write with a link.
+    The script runs from a temporary copy on the Windows disk, because an elevated
+    process may not be able to read a WSL path. The copy is run only if it matches the
+    original's hash, in a folder locked to administrators so you cannot redirect the log.
+
+.PARAMETER ScriptPath
+    The script to run elevated. All other arguments pass through to it.
 
 .EXAMPLE
     .\run-elevated.ps1 .\interface-forwarding.ps1 Enable -SkipWsl
@@ -26,6 +27,13 @@ $ErrorActionPreference = 'Stop'
 # A single-quoted PowerShell literal. The curly quotes also end one.
 function ConvertTo-Literal([string]$Value)
 {
+    <#
+    .SYNOPSIS
+    Returns the value as a single-quoted PowerShell string literal.
+
+    .PARAMETER Value
+    The text to quote.
+    #>
     $quotes = "['$([char]0x2018)$([char]0x2019)$([char]0x201A)$([char]0x201B)]"
     "'" + ($Value -replace $quotes, '$0$0') + "'"
 }
