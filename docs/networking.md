@@ -62,10 +62,9 @@ own host's names. `technitium.` is proxied to Technitium's web
 interface, over HTTPS with the wildcard certificate. Only clients that use Technitium for DNS
 can resolve them.
 
-Technitium answers on its address at 53 (plain), 853 (DNS over TLS) and 443 (DNS over HTTPS,
-at `https://dns.homelab.zezura.cc/dns-query`). The two encrypted ones use a Let's Encrypt
-[certificate](containers.md#certificate) for `dns.homelab.zezura.cc`, so connect by name, not
-by IP. The other containers resolve through it over DNS over TLS.
+For Technitium's ports, DNS over HTTPS URL and certificate, see
+[Technitium DNS Server](containers.md#technitium-dns-server). The other containers resolve
+through it over DNS over TLS.
 
 A host sets only its network, as `lan.prefix = "172.16.1";`, and gets its own address (`.2`),
 the gateway (`.1`) and each container's address from it. A container's module sets the last
