@@ -4,10 +4,6 @@ Which parts of the lab use post-quantum (PQ) cryptography, which can't yet, and 
 one is waiting on. After a flake update, check the [Waiting on](#still-classical) column and
 move a row to [Done](#done) once you migrate it.
 
-Last checked on 2026-12-06, against these versions on `dcyclops`: OpenSSH 10.6p2, OpenSSL
-3.5.9, GnuTLS 3.8.13, Caddy 2.11.9 (Go 1.27.4), age 1.3.2, sops 3.13.3, chrony 4.9, dnsdist
-2.1.3, Technitium 15.6.2, lego 5.6.0 and Nix 2.35.6.
-
 ## Done
 
 | What | Uses | Set in |
@@ -18,7 +14,6 @@ Last checked on 2026-12-06, against these versions on `dcyclops`: OpenSSH 10.6p2
 | HTTPS to Caddy, and Caddy to Technitium | TLS 1.3 with X25519MLKEM768 only | `modules/containers/proxy/default.nix` |
 | `dnsdist` to Cloudflare | TLS 1.3 with SecP384r1MLKEM1024 or X25519MLKEM768 only | `modules/nixos/dns.nix`, `modules/nixos/openssl-pq.cnf` |
 | All of Technitium's TLS: upstream, blocklist downloads, DNS over TLS and HTTPS, web interface | Same as `dnsdist` | `modules/containers/technitium/dns-server.nix`, `modules/nixos/openssl-pq.cnf` |
-| Containers' DNS to Technitium | X25519MLKEM768, which Technitium requires | `modules/containers/framework/network.nix` |
 
 `openssl-pq.cnf` applies to every TLS connection of the service that loads it, so a
 blocklist host or LAN client without ML-KEM can't connect to Technitium.
@@ -34,7 +29,7 @@ blocklist host or LAN client without ML-KEM can't connect to Technitium.
 | What | Uses | Waiting on | To migrate |
 | --- | --- | --- | --- |
 | TLS certificates | ECDSA P-384 from Let's Encrypt, the strongest key it signs | Let's Encrypt issuing ML-DSA or Merkle Tree Certificates, planned for around 2027, and lego and Caddy supporting them | Set `keyType` in `modules/containers/certificate.nix` |
-| NTS (`chrony` to `time.cloudflare.com`) | Classical TLS key exchange | GnuTLS in nixpkgs built with ML-KEM, and `time.cloudflare.com` accepting it | Check that `chrony` negotiates it, then update [networking.md](networking.md) |
+| NTS (`chrony` to `time.cloudflare.com`) | Classical TLS key exchange | GnuTLS in nixpkgs built with ML-KEM, and `time.cloudflare.com` accepting it | Check that `chrony` negotiates it, then update [hosts.md](hosts.md) |
 | Nix store signing | Ed25519 | Nix supporting ML-DSA signatures (Determinate Nix has them behind the experimental `cnsa` feature) | New keys with `just signing-key`, and `trusted-public-keys` in `modules/nixos/common.nix` |
 | Quad9 as a second DNS provider | Removed | Quad9 accepting X25519MLKEM768 on port 853 | Add it back to `modules/nixos/dns-upstreams.nix` and the firewall rule in `scripts/hyper-v/create-nix-vm.ps1` |
 
@@ -82,7 +77,7 @@ Whether a TLS server accepts a PQ-only handshake, which prints
 `time.cloudflare.com:4460` and add `-alpn ntske/1`:
 
 ```bash
-nix shell .#nixosConfigurations.dcyclops.pkgs.openssl -c openssl s_client -connect dns.quad9.net:853 -groups X25519MLKEM768 -brief < /dev/null
+nix shell .#nixosConfigurations.dcyclops.pkgs.openssl -c openssl s_client -connect 1.1.1.1:853 -groups X25519MLKEM768 -brief < /dev/null
 ```
 
 Whether the host's GnuTLS has ML-KEM, which prints a number above 0 if it does:

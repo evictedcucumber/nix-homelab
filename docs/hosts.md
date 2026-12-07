@@ -9,8 +9,7 @@
 | `dcyclops`      | Hyper-V VM                      | Windows PC                     | Throwaway dev VM, rebuilt whenever needed     |
 | `dev`           | Hyper-V VM                      | Windows PC                     | Temporary desktop for trying `dcyclops`       |
 
-A physical production host, `cyclops`, is planned and will be added later. To add a host,
-see [adding-a-host.md](adding-a-host.md). The VMs are described in [vms.md](vms.md).
+To add a host, see [adding-a-host.md](adding-a-host.md). The VMs are described in [vms.md](vms.md).
 
 The control node's own configuration isn't in this repo. The Hyper-V recipes and reaching
 the VMs need NixOS-WSL on the Windows PC, because the VMs sit on internal Hyper-V switches
@@ -22,22 +21,6 @@ alongside it. Both labs use the same FQDN, and only the Hyper-V VM names differ:
 | Debian VM name               | Nix VM name                        |
 | ---------------------------- | ---------------------------------- |
 | `dcyclops.homelab.zezura.cc` | `[nix] dcyclops.homelab.zezura.cc` |
-
-## Repository layout
-
-| Path              | Purpose                                                                  |
-| ----------------- | ------------------------------------------------------------------------ |
-| `flake.nix`       | Hosts, install ISOs, dev shell, formatter and checks                     |
-| `hosts/<name>/`   | Per-host configuration                                                   |
-| `modules/nixos/`  | Config shared between hosts, and the unattended installer                |
-| `modules/containers/` | The container framework, the in-container modules, and each container |
-| `home/`           | Home Manager config for each user                                        |
-| `scripts/`        | `deploy.sh`, `secrets.sh`, `check-secrets.sh`, and Hyper-V network and VM setup |
-| `secrets/`        | Per-host sops files holding the service passwords and login password hashes |
-| `keys/`           | Public halves of the deploy signing keys                                 |
-| `treefmt.nix`     | Formatters and linters run by `nix fmt`                                  |
-| `justfile`        | Common commands                                                          |
-| `docs/`           | How each part works, and the manual setup checklist                      |
 
 ## Working on a host
 
@@ -76,32 +59,9 @@ renamed with `.hm-bak`, replacing an older backup. If a deploy fails on `home-ma
 allowed users and the password-hash check all use. A new user also needs an account in
 `modules/nixos/common.nix` and a `home/<user>.nix`.
 
-`modules/nixos/firewall.nix` drops everything in, out and forwarded except inbound SSH
-and outbound NTP, NTS and DNS over TLS, plus their replies, and the HTTPS the certificate
-issuing needs (see [Certificate](containers.md#certificate)). Hosts can't start any other
-outbound connection, so everything reaches them by `just deploy` from the control node. IPv6 is off,
-and hosts don't answer ping. A host can also connect to its own [containers](containers.md#containers),
-and forwards inbound DNS and web traffic for its extra addresses to
-[Technitium](containers.md#technitium-dns-server) and
-[Caddy](containers.md#caddy).
-
-DNS goes from `systemd-resolved` to `dnsdist`, which sends it over TLS 1.3 with
-post-quantum key exchange only (`modules/nixos/openssl-pq.cnf`) to Cloudflare,
-failing over from `1.1.1.1` to `1.0.0.1` and returning when the first recovers. Quad9 is
-not used because it lacks post-quantum key exchange. There's no plain DNS fallback, and
-the firewall blocks outbound port 53. `chrony` uses `time.cloudflare.com` over NTS.
-Containers don't use it: they resolve through [Technitium](containers.md#technitium-dns-server).
-
-### Logs
-
-Logs stay on the host, so root on a host can erase that host's logs, and anything that wipes
-the host takes them too. Their size is limited, so they can't fill the disk:
-
-| Log | Limit |
-| --- | --- |
-| Host journal | 2 GB, 1 month |
-| Each container's journal | 256 MB, 1 month |
-| `wtmp`, `btmp` | Monthly with one old copy, rotated by `logrotate` |
-
-`logrotate` runs hourly on each host and in each container, and `modules/nixos/log-retention.nix`
-turns it on and sets the journal limits.
+`modules/nixos/firewall.nix` drops everything in, out and forwarded except inbound SSH and
+what the host needs for NTP, NTS, DNS over TLS and certificate issuing. Hosts can't start
+other outbound connections, so everything reaches them by `just deploy`, which builds on the
+control node (hosts set `max-jobs = 0`). DNS (`dnsdist`) and time (`chrony`, over NTS) use Cloudflare only,
+and DNS uses post-quantum TLS only (see [post-quantum.md](post-quantum.md)). Logs stay on the host with size limits, set in
+`modules/nixos/log-retention.nix`, so root on a host can erase that host's logs.
