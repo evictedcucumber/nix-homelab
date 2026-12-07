@@ -64,7 +64,10 @@ in
             }
           '';
           extraConfig = ''
-            tls ${certificate} ${certificate}
+            tls ${certificate} ${certificate} {
+              protocols tls1.3
+              curves x25519mlkem768
+            }
 
             header {
               ${lib.optionalString (
@@ -84,6 +87,7 @@ in
                 # Its dashboard only has a self-signed certificate.
                 transport http {
                   tls_insecure_skip_verify
+                  tls_curves x25519mlkem768
                 }
               }
             }
