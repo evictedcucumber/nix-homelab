@@ -9,12 +9,11 @@
   virtualisation.hypervGuest.enable = true;
   nixpkgs.hostPlatform = "x86_64-linux";
 
-  # The kernel autoloads kvm_amd or kvm_intel for the CPU. uio_hv_generic is the
-  # driver behind the Guest Service Interface, which hv-fcopy uses.
+  # The driver behind the Guest Service Interface, which hv-fcopy uses.
   boot.kernelModules = [ "uio_hv_generic" ];
 
-  # Hyper-V keeps the RTC in the Windows host's local time, and its driver sets the clock from it
-  # as if it were UTC. Without it, only Hyper-V's time sync sets the clock at boot, from the host.
+  # Hyper-V keeps the RTC in the host's local time, but rtc_cmos reads it as UTC. Without the
+  # driver, only Hyper-V's time sync sets the clock at boot.
   boot.blacklistedKernelModules = [ "rtc_cmos" ];
 
   # nixpkgs prefixes this condition with /dev/vmbus/, so hv-fcopy never starts.
@@ -55,6 +54,6 @@
     };
   };
 
-  # The auto-install ISO installs from this flake's nixpkgs.
+  # Never bump: it is the release the host was first installed from, not the one it runs.
   system.stateVersion = "26.11";
 }

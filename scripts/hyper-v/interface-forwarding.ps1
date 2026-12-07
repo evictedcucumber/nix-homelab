@@ -29,8 +29,10 @@
 .PARAMETER SkipWsl
     Do not touch the WSL vEthernet interface or its Hyper-V firewall rule.
 
-.NOTES
-    Run in an elevated PowerShell 7 session (Administrator).
+.EXAMPLE
+    .\interface-forwarding.ps1 Enable -SkipWsl
+
+    Enable forwarding on the lab switch interface only.
 #>
 
 [CmdletBinding(SupportsShouldProcess = $true)]
@@ -59,6 +61,13 @@ function Set-Forwarding
     [CmdletBinding(SupportsShouldProcess = $true)]
     param([Parameter(Mandatory)] $Adapter)
 
+    <#
+    .SYNOPSIS
+    Sets IPv4 forwarding to the requested state on an adapter.
+
+    .PARAMETER Adapter
+    The network adapter to change.
+    #>
     $ifaces = Get-NetIPInterface -InterfaceIndex $Adapter.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue
 
     if (-not $ifaces)

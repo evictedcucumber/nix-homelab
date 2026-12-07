@@ -1,7 +1,7 @@
 ---
-# Who can decrypt each secrets file. The admin key is the first recipient of every host's
-# file, then `just secrets-keygen <host>` adds the host's fixed key once, which survives
-# reinstalls. A host with only the admin key can't decrypt yet.
+# Who can decrypt each secrets file. The recipient with the `# host` line comment is the host's
+# fixed key, which `just secrets-keygen <host>` sets and which survives reinstalls. scripts/secrets.sh
+# tells it from the admin keys by that comment. A host without one can't decrypt yet.
 creation_rules:
   - path_regex: ^secrets/dcyclops\.yaml$
     key_groups:

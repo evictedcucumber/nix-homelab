@@ -2,6 +2,12 @@
 
 NixOS homelab managed with a Nix flake, and deployed over SSH from the control node.
 
+- Hosts and Hyper-V VMs defined in one flake, each with an unattended-install ISO
+- Deploys signed from the control node, with SSH host keys pinned per host
+- Secrets and login password hashes encrypted with sops and per-host age keys
+- Post-quantum SSH, age and TLS wherever the software allows
+- Containerised Technitium DNS and Caddy proxy, with Let's Encrypt certificates
+
 ## Install
 
 On a new machine, follow [`docs/manual-setup.md`](docs/manual-setup.md): passwords, keys,
@@ -10,8 +16,7 @@ passwords.
 
 ## Build
 
-Enter the dev shell, which provides the [tools](docs/manual-setup.md#dev-shell) and installs the
-Git pre-commit hook:
+Enter the dev shell, which provides the tools and installs the Git pre-commit hook:
 
 ```bash
 nix develop
@@ -22,37 +27,8 @@ Flakes only see files tracked by git, so `git add` new files before building.
 
 ## Usage
 
-Run `just` to list the recipes:
-
-| Recipe                                 | What it does                                 |
-| -------------------------------------- | -------------------------------------------- |
-| `just fmt`                             | Run every formatter and linter in `treefmt.nix` |
-| `just pre-commit`                      | Run the pre-commit checks on every file      |
-| `just check`                           | Run `nix flake check`                        |
-| `just update [input]`                  | Update flake inputs                          |
-| `just build <host>`                    | Build a host's system without activating it  |
-| `just set-password <host> <user>`      | Set a login password in a host's secrets file |
-| `just secrets-init <host>`             | Create a host's secrets file, never replacing |
-| `just secrets-keygen <host>`           | Make a host's age key, once per host         |
-| `just secrets-push <host>`             | Pin a host's SSH key and install its age key there |
-| `just signing-key`                     | Create the deploy signing key if missing     |
-| `just harden-keys`                     | Make the control node's keys readable only by you |
-| `just vulnix <host>`                   | Scan a host's closure for known CVEs         |
-| `just deploy <host>`                   | Build and activate, offering a needed reboot |
-| `just deploy-test <host>`              | Same, but revert on the host's next reboot   |
-| `just reboot <host>`                   | Reboot the host, after a `sudo` prompt       |
-| `just status`                          | Check each host's SSH, drift, failed units and certificate |
-| `just iso <vm> [dir]`                  | Build a VM's unattended-install ISO † |
-| `just vm create <vm> [flags]`          | Build a VM's ISO, then create and start it † |
-| `just vm rebuild <vm>`                 | Recreate `dcyclops` or `dev` from a new ISO † |
-| `just vm destroy <vm>`                 | Remove `dcyclops` or `dev` with its disks and ISO † |
-| `just vm compact dcyclops`             | Trim the VM, then shrink its VHDX files † |
-| `just vm allowlist dcyclops`           | Re-resolve and reapply the VM's internet allowlist † |
-| `just vm forwarding <enable\|disable>` | Turn Windows forwarding to the VM networks on or off † |
-| `just clean`                           | Remove `result` links                        |
-
-† Needs a NixOS-WSL control node on the Hyper-V PC (`just iso` only when `dir` is left
-out). So does any recipe that connects to `dcyclops`.
+Run `just` to list the recipes. The `vm` recipes, `just iso` (unless you pass a directory)
+and any recipe that connects to `dcyclops` need a NixOS-WSL control node on the Hyper-V PC.
 
 Deploy changes to a VM first:
 
@@ -62,16 +38,11 @@ just deploy dcyclops
 
 ## Documentation
 
-| Doc                                              | Covers                                                    |
-| ------------------------------------------------ | --------------------------------------------------------- |
-| [`manual-setup.md`](docs/manual-setup.md)        | The setup steps only a person can do, and the dev shell   |
-| [`hosts.md`](docs/hosts.md)                      | Machines, repo layout, users, SSH, firewall, DNS and logs |
-| [`adding-a-host.md`](docs/adding-a-host.md)      | Everything a new host needs                               |
-| [`deploy.md`](docs/deploy.md)                    | What a deploy does, and SSH and signing                   |
-| [`vms.md`](docs/vms.md)                          | Hyper-V VMs: disks, the install ISO, rebuild and compact  |
-| [`networking.md`](docs/networking.md)            | Hyper-V networks, SSH host keys and service addresses     |
-| [`containers.md`](docs/containers.md)            | Container framework, Technitium and Caddy                 |
-| [`secrets.md`](docs/secrets.md)                  | Service secrets and login passwords                       |
-| [`packages.md`](docs/packages.md)                | Adding packages, and taking one from stable               |
-| [`checks.md`](docs/checks.md)                    | `just check`, pre-commit checks and the vulnerability scan |
-| [`post-quantum.md`](docs/post-quantum.md)        | What uses post-quantum crypto, and what is still waiting   |
+- [`docs/manual-setup.md`](docs/manual-setup.md): the setup steps only a person can do
+- [`docs/hosts.md`](docs/hosts.md): machines, users and SSH
+- [`docs/adding-a-host.md`](docs/adding-a-host.md): what a new host needs
+- [`docs/vms.md`](docs/vms.md): Hyper-V VMs, the install ISO and the dev desktop
+- [`docs/networking.md`](docs/networking.md): Hyper-V networks and service addresses
+- [`docs/containers.md`](docs/containers.md): adding a container, Technitium and Caddy
+- [`docs/secrets.md`](docs/secrets.md): where each secret lives
+- [`docs/post-quantum.md`](docs/post-quantum.md): what is post-quantum, and what is waiting

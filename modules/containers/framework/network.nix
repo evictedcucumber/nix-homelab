@@ -125,7 +125,7 @@ in
     type = lib.types.nullOr lib.types.str;
     default = null;
     example = "technitium";
-    description = "The container every container resolves names through. The others use strict DNS over TLS, at its address with the name dns.<domain> on its certificate.";
+    description = "Container the others resolve names through, over strict DNS over TLS to dns.<domain> at its address.";
   };
 
   options.containers = lib.mkOption {
@@ -137,7 +137,8 @@ in
           overTls = dns != null && name != dns;
         in
         {
-          # Not defaults. Without these, the firewalls and guard below don't contain a container.
+          # Not mkDefault except autoStart, so a container can't override them: the firewalls and
+          # guard below rely on them to contain it.
           config = {
             privateNetwork = true;
             privateUsers = "pick";

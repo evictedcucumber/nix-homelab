@@ -19,7 +19,7 @@ let
   adminUser = "lifepod";
   # Never blocked. Replaces the web interface's allowed list on every start.
   allowedDomains = [ ];
-  # Names under the host's domain and their addresses. The zone is replaced on every start.
+  # The zone for the host's domain, which holds `records` and is replaced on every start.
   zone = config.networking.domain;
 
   # Applied on every start, so this is the source of truth for what the web interface shows.
@@ -27,10 +27,10 @@ let
     forwarders = lib.concatMapStringsSep "," (u: "${u.name} (${u.address})") upstreams;
     forwarderProtocol = "Tls";
     dnssecValidation = true;
-    # The default, but clients' queries are only forwarded for private networks.
+    # Not an open resolver: only private networks get recursion.
     recursion = "AllowOnlyForPrivateNetworks";
     enableBlocking = true;
-    # Downloaded every 24 hours, the default.
+    # Refreshed every 24 hours, the default.
     blockListUrls = lib.concatStringsSep "," [
       "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/ultimate-onlydomains.txt"
       "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/tif-onlydomains.txt"
@@ -45,7 +45,6 @@ let
     dnsOverTlsPort = 853;
     enableDnsOverHttps = true;
     dnsOverHttpsPort = 443;
-    # Plain HTTP, HTTP/3 and QUIC are left off.
     enableDnsOverHttp = false;
     enableDnsOverHttp3 = false;
     enableDnsOverQuic = false;
@@ -90,8 +89,8 @@ let
       # Quiet, as the server isn't up for the first attempts.
       probe() { request --fail -o /dev/null "$1" 2> /dev/null; }
 
-      # Servers from before the web interface moved still listen on 443, because the
-      # environment only applies on the first start. --fail skips DNS over HTTPS answering there.
+      # An existing server's web interface may still be on 443, because the environment only
+      # applies on the first start. --fail skips DNS over HTTPS answering there.
       for _ in {1..60}; do
         for port in ${toString webSettings.webServiceTlsPort} 443; do
           if probe "https://127.0.0.1:$port/"; then break 2; fi
@@ -146,7 +145,8 @@ let
       # It moves to its new ports a few seconds after the reply, and only then is 443 free.
       request --fail --retry 60 --retry-delay 1 --retry-connrefused -o /dev/null https://127.0.0.1:${toString webSettings.webServiceTlsPort}/
       api=https://127.0.0.1:${toString webSettings.webServiceTlsPort}/api
-      # With the certificate, once the host has written it, so it is set before the rest.
+      # The DNS certificate goes in with the settings if the host has already written it. If the
+      # server rejects it, the settings go without it. Otherwise it is set after the zone.
       certificate_set=false
       # Returned after the zone is applied: 2 for a rejected certificate, which a retry wouldn't fix.
       status=0
@@ -232,9 +232,9 @@ in
   '';
 
   systemd.services.technitium-dns-server = {
-    # Only read on the first start, when there is no config yet. The settings unit sets the rest.
-    # Settings that restart the web service (a few seconds after the reply) are set here too,
-    # so that the unit only restarts it when they have been changed since.
+    # Read only on the first start, when there is no config yet. The settings unit sets the rest.
+    # The web service settings are here too, so the settings unit restarts the web service only
+    # when they change later.
     environment = {
       DNS_SERVER_WEB_SERVICE_HTTP_PORT = toString webSettings.webServiceHttpPort;
       DNS_SERVER_WEB_SERVICE_HTTPS_PORT = toString webSettings.webServiceTlsPort;
@@ -291,14 +291,14 @@ in
   systemd.services.technitium-dns-server-settings = {
     description = "Apply the Technitium DNS Server settings";
     wantedBy = [ "technitium-dns-server.service" ];
-    # Stops and starts with the server, so every start applies them again. As a oneshot a failing
-    # run would hold up the container's boot, and the host only routes to it after boot.
+    # Stops and starts with the server, so every start applies them again.
     bindsTo = [ "technitium-dns-server.service" ];
     after = [ "technitium-dns-server.service" ];
     startLimitIntervalSec = 0;
     serviceConfig = {
-      # Exec, so a failure that keeps retrying doesn't keep the start job pending. It stays
-      # "exited" once the settings are applied.
+      # Not oneshot: a failing run that keeps retrying would keep the start job pending and hold up
+      # the container's boot, and the host only routes to it after boot. It stays "exited" once
+      # the settings are applied.
       Type = "exec";
       RemainAfterExit = true;
       User = user;

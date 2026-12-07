@@ -1,7 +1,7 @@
-# Log limits for hosts and containers. The minimal profile turns logrotate off, which also
-# leaves the rules nixpkgs adds for wtmp and btmp unused.
+# Log limits for hosts and containers.
 { lib, ... }:
 {
+  # The minimal profile turns it off, which leaves nixpkgs' wtmp and btmp rules unused.
   services.logrotate.enable = true;
 
   services.journald.settings.Journal = {

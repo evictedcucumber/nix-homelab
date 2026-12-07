@@ -1,7 +1,7 @@
 # Technitium DNS Server in a container, with DNS, DNS over TLS and DNS over HTTPS on an address
 # of its own on the host's network. Its web interface is only reachable through the proxy. It
-# forwards to Cloudflare directly over TLS, not through the host, and downloads its blocklists
-# over HTTPS from public addresses only.
+# forwards to its upstreams directly over TLS, not through the host, and downloads its
+# blocklists over HTTPS from public addresses only.
 { config, lib, ... }:
 let
   dataDir = "/var/lib/technitium-dns-server";

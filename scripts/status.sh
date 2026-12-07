@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# status.sh
 # Shows each host's SSH reachability, whether it runs what the repo evaluates to, its failed
 # systemd units, and the days left on the certificate its proxy serves. Read-only. Exits 1 if a
-# managed host is unreachable or has failed units. Needs openssl.
+# managed host is unreachable or has failed units.
+# Usage: status.sh. Needs nix, ssh and openssl, and NIX_SSHOPTS from just.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -16,6 +16,7 @@ host_info='c: "${c.networking.domain} ${toString (c.containers.proxy.lan.address
 
 certificate_days() {
     local domain=$1 address=$2 end
+    # The proxy serves one wildcard certificate for any name under the domain, so any such name works.
     end=$(timeout 10 openssl s_client -connect "$address:443" -servername "status.$domain" < /dev/null 2> /dev/null |
         openssl x509 -noout -enddate 2> /dev/null) || {
         echo "unreachable"

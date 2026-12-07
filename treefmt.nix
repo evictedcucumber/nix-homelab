@@ -16,7 +16,7 @@
     statix.enable = true;
   };
 
-  # Indent case branches and put a space after redirect operators, as the scripts do.
+  # Not shfmt's defaults: the existing scripts are formatted this way.
   settings.formatter.shfmt.options = [
     "-ci"
     "-sr"

@@ -14,9 +14,8 @@ let
     name: !lib.hasInfix "\n${passwordSecret name}:" ("\n" + builtins.readFile sopsFile)
   ) loginUsers;
   keyFile = config.sops.age.keyFile;
-  # Reads one age secret key from stdin, as its post-quantum format, and never replaces a key.
-  # It exits 3 when a key exists. Activating again makes the passwords take effect without a
-  # deploy: the login password secrets decrypt before the users are set up.
+  # Reads one post-quantum age secret key from stdin and never replaces a key: it exits 3 when
+  # one exists. It then activates again, so the passwords take effect without a deploy.
   installAgeKey = pkgs.writeShellApplication {
     name = "install-age-key";
     runtimeInputs = [
@@ -62,7 +61,7 @@ in
   services.chrony = {
     enable = true;
     enableNTS = true;
-    # rtcsync can't be used alongside this.
+    # rtcautotrim can't be used alongside the rtcsync below.
     enableRTCTrimming = false;
     makestep.threshold = 1.0;
     extraConfig = "rtcsync";
@@ -174,7 +173,7 @@ in
   });
 
   environment.systemPackages = [ installAgeKey ];
-  # captain installs the age key once on a fresh host, before any password works. "" allows no
+  # No password works on a fresh host, so captain installs the age key without one. "" allows no
   # arguments. Rules later in the file win, so this comes after the wheel rule.
   security.sudo.extraRules = [
     {
@@ -193,7 +192,6 @@ in
   ];
 
   users.mutableUsers = false;
-  # NixOS needs a root account, so lock it.
   users.users.root.hashedPassword = "!";
 
   assertions = [

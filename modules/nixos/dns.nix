@@ -1,5 +1,5 @@
 # resolved answers local lookups and forwards them to dnsdist, which sends them over TLS to
-# the first healthy upstream. Unlike resolved alone, it goes back to Cloudflare on recovery.
+# the first healthy upstream. Unlike resolved alone, it goes back to the first one on recovery.
 { lib, ... }:
 let
   listen = {
@@ -37,7 +37,7 @@ in
     listenAddress = listen.address;
     listenPort = listen.port;
     extraConfig = ''
-      -- Its version check is a plain lookup of a PowerDNS name.
+      -- The security poll is a plain lookup of a PowerDNS name, so turn it off.
       setSecurityPollSuffix("")
       setServerPolicy(firstAvailable)
       ${lib.concatStrings (lib.imap1 mkServer (import ./dns-upstreams.nix))}

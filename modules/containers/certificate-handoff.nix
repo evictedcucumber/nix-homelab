@@ -1,17 +1,21 @@
-# A host unit that gives a container a certificate from certificate.nix: `text` copies files into the container's
-# data directory with `place`, which leaves them owned by the container's host user. It runs at
-# boot and after each renewal, and only once Let's Encrypt has issued one.
+# A host unit that gives a container a certificate from certificate.nix. It runs at boot and
+# after each renewal, and only once Let's Encrypt has issued one.
 {
   config,
   lib,
   pkgs,
 }:
 {
+  # The container's name.
   container,
   # The name in security.acme.certs.
   certificate,
+  # The unit's description.
   description,
+  # Packages `text` needs on its PATH, besides coreutils.
   runtimeInputs,
+  # Shell, given { certDir, hostDir }, that copies files into the container's data directory with
+  # `place SRC DST`, which leaves the copy owned by the container's host user.
   text,
 }:
 let
@@ -36,7 +40,7 @@ let
       trap '[[ -z $tmp ]] || rm -f -- "$tmp"' EXIT
       place() {
         tmp=$(mktemp ${hostDir}/.certificate.XXXXXX)
-        # mktemp leaves it 0600. Chown last: changing the mode of a file root doesn't own needs CAP_FOWNER.
+        # Chown last: changing the mode of a file root doesn't own needs CAP_FOWNER.
         cp -- "$1" "$tmp"
         chown -h -- ${container}:${container} "$tmp"
         mv -- "$tmp" "$2"
