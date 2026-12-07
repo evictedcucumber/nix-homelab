@@ -3,7 +3,7 @@
 { config, lib, ... }:
 let
   cfg = config.containerFirewall;
-  # With resolved, the framework sets DNS over TLS. Otherwise the container is the DNS server.
+  # A container with resolved uses DNS over TLS, set by the framework. One without it is the DNS server.
   dnsPorts =
     if config.services.resolved.enable then
       "tcp dport 853"
