@@ -52,6 +52,8 @@ in
     security.acme = {
       acceptTerms = true;
       defaults = {
+        # The strongest key Let's Encrypt signs; it has no post-quantum one yet.
+        keyType = "ec384";
         dnsProvider = "cloudflare";
         credentialFiles.CF_DNS_API_TOKEN_FILE = config.sops.secrets.${token}.path;
         # The host can't reach Cloudflare's nameservers on port 53, so lego waits for the record
