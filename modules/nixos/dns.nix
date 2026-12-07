@@ -43,4 +43,5 @@ in
       ${lib.concatStrings (lib.imap1 mkServer (import ./dns-upstreams.nix))}
     '';
   };
+  systemd.services.dnsdist.environment.OPENSSL_CONF = "${./openssl-pq.cnf}";
 }

@@ -241,6 +241,8 @@ in
       DNS_SERVER_WEB_SERVICE_ENABLE_HTTPS = "true";
       DNS_SERVER_WEB_SERVICE_USE_SELF_SIGNED_CERT = "true";
       DNS_SERVER_WEB_SERVICE_HTTP_TO_TLS_REDIRECT = "true";
+      # For every TLS connection it makes or accepts, upstream and from clients alike.
+      OPENSSL_CONF = "${../../nixos/openssl-pq.cnf}";
     };
     serviceConfig = {
       # The data directory belongs to the container's UID 1000, which a dynamic user isn't.

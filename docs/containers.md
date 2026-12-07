@@ -162,8 +162,11 @@ DNSSEC validation is on. Clients talk to it in plain DNS, DNS over TLS or DNS ov
 and only from private addresses (`10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`). It
 sets `containerDns`, so every container on the host, itself included, resolves through
 `10.233.0.2`: the others with `systemd-resolved` over DNS over TLS. The host itself keeps
-using `dnsdist` directly. Unlike `dnsdist`, Technitium forwards to Cloudflare only,
-with no Quad9 fallback.
+using `dnsdist` directly. Like `dnsdist`, Technitium forwards to Cloudflare only.
+
+Every TLS connection Technitium makes or accepts, upstream, DNS over TLS, DNS over HTTPS and
+its web interface, is TLS 1.3 with post-quantum key exchange only, set by
+`modules/nixos/openssl-pq.cnf`. Clients without ML-KEM can only use plain DNS.
 
 Blocking is on, with HaGeZi's Ultimate, Threat Intelligence Feeds, newly registered domains
 (last 7 days), DynDNS, Hoster and No Safe Search lists, downloaded from jsDelivr every 24 hours. The URLs
@@ -181,7 +184,7 @@ make.
 ### Certificate
 
 `modules/containers/certificate.nix` gets two Let's Encrypt certificates on the host, with
-`security.acme` and Cloudflare's DNS challenge: a wildcard for `*.homelab.zezura.cc`, for the
+`security.acme` and Cloudflare's DNS challenge, both with ECDSA P-384 keys: a wildcard for `*.homelab.zezura.cc`, for the
 proxy, and one for `dns.homelab.zezura.cc` alone, for Technitium. So a compromised DNS server
 can misdirect names, but can't pass for the proxied sites. Only the `_acme-challenge` TXT
 records are public: no A records are ever created, and the token is
@@ -242,6 +245,8 @@ It's one site, `*.homelab.zezura.cc`, with the host's wildcard certificate:
 | Any other name | Nothing: the connection is aborted with no reply |
 
 A request that matches no certificate, such as one by IP address, fails the TLS handshake.
+The site only accepts TLS 1.3 with the post-quantum hybrid X25519MLKEM768 key exchange, and
+Caddy uses the same to reach Technitium.
 
 Every response carries `X-Content-Type-Options`, `X-Frame-Options` and `Referrer-Policy: no-referrer`,
 a `frame-ancestors 'none'` CSP unless the app sends its own, and loses its `Server` header. `Strict-Transport-Security` (one year) is

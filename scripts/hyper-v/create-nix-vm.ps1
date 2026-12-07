@@ -273,7 +273,7 @@ $PrivateRanges = @("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
 # each time the script runs. Let's Encrypt publishes no addresses, so a rerun picks up new ones.
 $InternetAllowlist = @(
     # DNS over TLS, as in modules/nixos/dns-upstreams.nix
-    @{ Remote = "1.1.1.1", "1.0.0.1", "9.9.9.9", "149.112.112.112"; Protocol = "TCP"; Port = 853 }
+    @{ Remote = "1.1.1.1", "1.0.0.1"; Protocol = "TCP"; Port = 853 }
     # NTS key exchange, then NTP
     @{ Remote = "time.cloudflare.com"; Protocol = "TCP"; Port = 4460 }
     @{ Remote = "time.cloudflare.com"; Protocol = "UDP"; Port = 123 }

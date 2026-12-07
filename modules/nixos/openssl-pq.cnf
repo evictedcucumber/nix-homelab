@@ -1,0 +1,15 @@
+# TLS 1.3 with post-quantum key exchange only, strongest first, for services that use OpenSSL
+# and have no setting of their own. Set it as their OPENSSL_CONF. Both groups get a key share,
+# so a server without the first needs no extra round trip.
+openssl_conf = openssl_init
+
+[openssl_init]
+ssl_conf = ssl_module
+
+[ssl_module]
+system_default = pq_only
+
+[pq_only]
+MinProtocol = TLSv1.3
+Groups = *SecP384r1MLKEM1024:*X25519MLKEM768
+Ciphersuites = TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256
