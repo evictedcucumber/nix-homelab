@@ -47,8 +47,8 @@ the disk. Growing a volume can be done by hand on the host instead, for example
 
 ## Rebuild, destroy and compact
 
-`just vm rebuild`, `destroy` and `compact` are described in `just --list`; `compact` only
-accepts `dcyclops`. After a reinstall,
+`just vm rebuild`, `destroy` and `compact` are described in the comments above the `_vm-*`
+recipes in the `justfile`; `compact` only accepts `dcyclops`. After a reinstall,
 [push the key before anything else](networking.md#ssh-host-keys). Extra flags after
 `just vm create <vm>` go to `scripts/hyper-v/create-nix-vm.ps1`; see
 `Get-Help scripts/hyper-v/create-nix-vm.ps1 -Full`.
@@ -63,10 +63,10 @@ just vm create dev
 ```
 
 Open `[nix] dev` in Hyper-V Manager. It installs itself, powers off, and `just vm create`
-then detaches the ISO and starts it. It logs in as `root`, which has no password. It's at `172.16.1.254`, and uses Technitium on `172.16.1.100` for DNS, so
-name lookups fail unless `dcyclops` is running. Firefox trusts the Let's Encrypt staging roots
-while `dcyclops` uses [staging](containers.md#certificate). It has no SSH and isn't managed by
-`just deploy`.
+then detaches the ISO and starts it. It logs in as `root`, which has no password. It's at
+`172.16.1.254`, and uses Technitium on `172.16.1.100` for DNS, so name lookups fail unless
+`dcyclops` is running. Firefox trusts the Let's Encrypt staging roots while `dcyclops` uses
+[staging](containers.md#certificate). It has no SSH and isn't managed by `just deploy`.
 
 Add a tool for the current shell with `nix shell nixpkgs#<package>`. Packages download
 through Technitium's DNS, and go when the VM does.

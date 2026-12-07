@@ -125,7 +125,6 @@ pin_and_connect() {
         } > "$tmp"
         mv "$tmp" "$known_hosts"
     fi
-    # Proves the host holds the pinned key.
     # shellcheck disable=SC2086
     ssh $NIX_SSHOPTS -- "$target" true || die "could not connect to $target with the pinned host key"
 }

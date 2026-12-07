@@ -77,7 +77,7 @@ iso host out=iso_dir:
     nix build .#{{ host }}-iso --out-link result-{{ host }}-iso
     dir="{{ out }}"; dir="${dir:-$({{ downloads }})}" && install -D -m 644 result-{{ host }}-iso/iso/*.iso "$dir/{{ host }}-nix-auto.iso"
 
-# Hyper-V VM via UAC: create|rebuild|destroy|compact|allowlist <host> or forwarding enable|disable; flags go to create-nix-vm.ps1
+# Hyper-V VM via UAC: create|rebuild|destroy|compact|allowlist <host> or forwarding enable|disable; extra flags go to its PowerShell script
 [arg("action", pattern="create|rebuild|destroy|compact|allowlist|forwarding")]
 vm action *args:
     @{{ just_executable() }} iso_dir="{{ iso_dir }}" ssh_user="{{ ssh_user }}" ssh_key="{{ ssh_key }}" pwsh="{{ pwsh }}" _vm-{{ action }} {{ args }}
@@ -135,7 +135,7 @@ vulnix host:
     fi
     exit "$rc"
 
-# Ask for the Technitium and Cloudflare secrets and login passwords (15+ characters), then create secrets/<host>.yaml
+# Ask for the Technitium and Cloudflare secrets and login passwords (15+ characters, mixed case, a digit and a symbol), then create secrets/<host>.yaml
 [arg("host", pattern="[a-z][a-z0-9-]*")]
 secrets-init host:
     scripts/secrets.sh init {{ host }}
@@ -167,6 +167,7 @@ _vm-create host *flags: (iso host iso_dir) _known-hosts-dir
     dir="{{ iso_dir }}"; dir="${dir:-$({{ downloads }})}" && {{ elevated }} "$(wslpath -wa scripts/hyper-v/create-nix-vm.ps1)" -VM {{ host }} -IsoPath "$(wslpath -wa "$dir/{{ host }}-nix-auto.iso")" -Start {{ flags }}
     @if [ {{ host }} != dev ]; then rm -f ~/.ssh/known_hosts.d/"$(scripts/deploy.sh address {{ host }})" && echo "{{ host }} has a new SSH host key, so it is no longer trusted and has no age key. Once it has booted, run 'just secrets-push {{ host }}' (compare the fingerprint on its console) and then 'just deploy {{ host }}'."; fi
 
+# Remove a VM and create it again from a fresh ISO; all its data is lost
 [arg("host", pattern="dcyclops|dev")]
 [private]
 _vm-rebuild host: (_vm-create host "-Rebuild")

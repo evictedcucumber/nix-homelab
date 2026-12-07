@@ -2,7 +2,7 @@
 # Shows each host's SSH reachability, whether it runs what the repo evaluates to, its failed
 # systemd units, and the days left on the certificate its proxy serves. Read-only. Exits 1 if a
 # managed host is unreachable or has failed units.
-# Usage: status.sh. Needs nix, ssh and openssl, and NIX_SSHOPTS from just.
+# Needs nix, ssh and openssl, and NIX_SSHOPTS from just.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

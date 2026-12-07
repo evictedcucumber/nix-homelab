@@ -1,7 +1,7 @@
 #Requires -Version 7.3
 <#
 .SYNOPSIS
-    Run a script from this folder elevated, for callers that aren't, such as WSL.
+    Run a script elevated, for callers that aren't, such as WSL.
 
 .DESCRIPTION
     Shows a UAC prompt and runs the script in its own window. Its output appears here

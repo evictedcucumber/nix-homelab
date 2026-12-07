@@ -1,7 +1,6 @@
-# Defaults for `containers.<name>`. Each container only needs a `localAddress`, a `uid` and its `config`.
-# Name a container after its service, which also becomes its hostname.
-# A veth per container, not a bridge, so traffic between containers crosses the host's
-# default-deny forward chain. Takes effect on a host once it declares a container.
+# Defaults for `containers.<name>`, which each need a `localAddress`, a `uid` and a `config`. Name a
+# container after its service, which is also its hostname. A veth per container, not a bridge,
+# so traffic between containers crosses the host's default-deny forward chain.
 { config, lib, ... }:
 let
   host = config;
