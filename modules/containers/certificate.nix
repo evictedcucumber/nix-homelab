@@ -14,7 +14,7 @@ in
 {
   options.certificate.staging = lib.mkEnableOption "Let's Encrypt's staging service, for a host reinstalled often; only this host's containers and the dev host's Firefox trust its certificates";
 
-  # The containers check the certificate in DNS over TLS.
+  # The containers' DNS over TLS check needs the staging roots to trust the certificate.
   options.containers = lib.mkOption {
     type = lib.types.attrsOf (
       lib.types.submodule {
