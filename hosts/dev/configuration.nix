@@ -69,5 +69,27 @@
   environment.systemPackages = [
     pkgs.curl
     pkgs.dnsutils
+    (pkgs.writeShellApplication {
+      name = "pq-check";
+      runtimeInputs = [
+        pkgs.curl
+        pkgs.gnutls
+        pkgs.openssh
+        pkgs.openssl
+      ];
+      runtimeEnv = {
+        PQ_HOST = "${dcyclops.lan.prefix}.${toString dcyclops.lan.hostNumber}";
+        PQ_PROXY = dcyclops.containers.proxy.lan.address;
+        PQ_DNS = dcyclops.containers.technitium.lan.address;
+        PQ_DOMAIN = dcyclops.networking.domain;
+        PQ_CA_FILE = lib.optionalString dcyclops.certificate.staging (
+          pkgs.concatText "letsencrypt-staging-roots.pem" (import ../../modules/letsencrypt-staging-roots)
+        );
+        PQ_ACME_HOST = builtins.elemAt (lib.splitString "/" dcyclops.security.acme.defaults.server) 2;
+        PQ_NIX_KEYS = toString (lib.unique dcyclops.nix.settings.trusted-public-keys);
+        PQ_SOPS_CONFIG = "${../../.sops.yaml}";
+      };
+      text = builtins.readFile ./pq-check.sh;
+    })
   ];
 }

@@ -68,6 +68,9 @@ then detaches the ISO and starts it. It logs in as `root`, which has no password
 `dcyclops` is running. Firefox trusts the Let's Encrypt staging roots while `dcyclops` uses
 [staging](containers.md#certificate). It has no SSH and isn't managed by `just deploy`.
 
+Run `pq-check` in its terminal to test every [post-quantum](post-quantum.md) channel of
+`dcyclops` and list what is still classical; `pq-check -h` explains the output.
+
 Add a tool for the current shell with `nix shell nixpkgs#<package>`. Packages download
 through Technitium's DNS, and go when the VM does.
 

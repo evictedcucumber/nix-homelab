@@ -66,6 +66,9 @@ after the next deploy and move them up when they pass.
 
 ## Checking
 
+`pq-check` on the [dev desktop](vms.md#the-dev-desktop) runs the checks below against
+`dcyclops` and the servers it connects to, and flags any row above that is ready to move.
+
 Version of a package on a host:
 
 ```bash
