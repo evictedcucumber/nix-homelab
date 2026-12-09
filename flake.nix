@@ -2,7 +2,7 @@
   description = "NixOS homelab managed with a Nix flake";
 
   inputs = {
-    # nixpkgs plus custom packages and overrides. The flake follows its nixpkgs and home-manager.
+    # nixpkgs plus custom packages and overrides.
     my-nixpkgs.url = "github:evictedcucumber/nixpkgs";
     nixpkgs.follows = "my-nixpkgs/nixpkgs";
     home-manager.follows = "my-nixpkgs/home-manager";
