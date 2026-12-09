@@ -17,8 +17,9 @@
     does not finish, it detaches the ISO and throws. Without -Start, detach the ISO by
     hand after the install.
 
-    The switch and the NAT "NixHomelabNAT" are created if missing and never changed or
-    removed. Existing system disks are never resized, and a disk the script does not
+    The switch and the NAT "NixHomelabNAT" are created if missing and never removed.
+    The switch's host adapter is given its gateway address.
+    Existing system disks are never resized, and a disk the script does not
     manage stops it. Data disks missing from an existing VM are added.
 
     A VM with an internet limit gets port ACLs that deny everything except private ranges
@@ -124,7 +125,7 @@ if ($Allowlist)
     }
 }
 
-# Per-VM settings. Ephemeral VMs may be destroyed and recreated with -Rebuild.
+# Per-VM settings.
 $VMConfigs = @{
     dcyclops = @{
         Name          = "[nix] dcyclops.homelab.zezura.cc"
@@ -174,13 +175,6 @@ function Get-LabVM
 # bottom of its chain.
 function Get-BaseVhdPath([string]$Path)
 {
-    <#
-    .SYNOPSIS
-    Returns the path of the VHD at the bottom of a checkpoint chain.
-
-    .PARAMETER Path
-    A VHD or checkpoint disk path.
-    #>
     $vhd = Get-VHD -Path $Path
     while ($vhd.ParentPath) { $vhd = Get-VHD -Path $vhd.ParentPath }
     $vhd.Path
@@ -188,13 +182,6 @@ function Get-BaseVhdPath([string]$Path)
 
 function Get-LabDiskDrive([string]$BaseVhdPath)
 {
-    <#
-    .SYNOPSIS
-    Returns the VM's disk drive whose base VHD is the given one, if any.
-
-    .PARAMETER BaseVhdPath
-    Path of the base VHD to look for.
-    #>
     Get-VMHardDiskDrive -VM (Get-LabVM) -ErrorAction SilentlyContinue |
         Where-Object { (Get-BaseVhdPath $_.Path) -eq $BaseVhdPath } |
         Select-Object -First 1
@@ -421,17 +408,11 @@ function Remove-LabVM
     }
 }
 
+# With -TurnOffOnTimeout, powers the VM off after the 5-minute wait instead of throwing.
 function Stop-LabVMGracefully
 {
     param([switch]$TurnOffOnTimeout)
 
-    <#
-    .SYNOPSIS
-    Shuts the VM down cleanly, waiting up to 5 minutes.
-
-    .PARAMETER TurnOffOnTimeout
-    Power the VM off after the timeout instead of throwing.
-    #>
     # A graceful shutdown lets the guest flush its filesystems. Stop-VM can block
     # indefinitely, so run it as a job and poll the state against a deadline.
     Write-Host "Shutting down VM '$Name' (up to 5 minutes)..." -ForegroundColor Cyan
@@ -555,13 +536,6 @@ if (-not $IsoPath)
 # VMMS attaches ISOs as the computer account, which cannot read network shares.
 function Test-NetworkPath([string]$Path)
 {
-    <#
-    .SYNOPSIS
-    Returns whether a path is on a network share.
-
-    .PARAMETER Path
-    The path to check.
-    #>
     # \\server\share, //server/share and \\?\UNC\...; \\?\C:\ is a local path.
     if ($Path -match '^[\\/]{2}' -and $Path -notmatch '^[\\/]{2}[?.][\\/][A-Za-z]:')
     {
@@ -600,16 +574,6 @@ function Test-CidrOverlap
         [Parameter(Mandatory)][string]$CidrB
     )
 
-    <#
-    .SYNOPSIS
-    Returns whether two IPv4 CIDR ranges overlap.
-
-    .PARAMETER CidrA
-    First range, such as 172.16.0.0/16.
-
-    .PARAMETER CidrB
-    Second range.
-    #>
     $ranges = foreach ($cidr in $CidrA, $CidrB)
     {
         $addr, $len = $cidr -split '/'
