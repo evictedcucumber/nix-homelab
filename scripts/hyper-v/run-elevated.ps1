@@ -27,13 +27,6 @@ $ErrorActionPreference = 'Stop'
 # A single-quoted PowerShell literal. The curly quotes also end one.
 function ConvertTo-Literal([string]$Value)
 {
-    <#
-    .SYNOPSIS
-    Returns the value as a single-quoted PowerShell string literal.
-
-    .PARAMETER Value
-    The text to quote.
-    #>
     $quotes = "['$([char]0x2018)$([char]0x2019)$([char]0x201A)$([char]0x201B)]"
     "'" + ($Value -replace $quotes, '$0$0') + "'"
 }

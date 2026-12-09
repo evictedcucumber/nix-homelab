@@ -13,9 +13,8 @@ otherwise. Each step starts with **On:**, naming where it runs:
 | **Host**         | A shell on the host: SSH in as `captain` from the control node, or its console    |
 | **Host console** | A VM's console in Hyper-V Manager                                                |
 
-**(NixOS-WSL)** marks control-node steps that only work from NixOS-WSL on the Hyper-V PC,
-which is why a standalone NixOS control node can't manage any host yet. See
-[Machines](hosts.md#machines).
+**(NixOS-WSL)** marks control-node steps that only work from NixOS-WSL on the Hyper-V PC.
+See [Machines](hosts.md#machines).
 
 ## Back these up
 
@@ -49,12 +48,7 @@ nix.settings.experimental-features = [ "nix-command" "flakes" ];
 
 Needs flakes, enabled by the [Nix settings](#nix-settings) above.
 
-```bash
-nix develop
-```
-
-It provides the project's tools and installs the Git pre-commit hook. With
-[direnv](https://direnv.net), run `direnv allow` once instead and it loads automatically.
+Enter the dev shell as in the README's [Build](../README.md#build) section.
 
 ### PowerShell 7
 
@@ -75,9 +69,8 @@ For the MSI install instead, pass its path, such as
 **On:** control node.
 
 `just` offers only this key, and its public half in `modules/nixos/common.nix` is the only
-way in over SSH. It is also baked into the install ISO. SSH and age use post-quantum hybrid
-keys. Nix store signing (Ed25519) and password hashes (yescrypt) stay classical, because
-neither has a post-quantum option.
+way in over SSH. It is also baked into the install ISO. See
+[post-quantum.md](post-quantum.md) for why it is a hybrid key.
 
 ```bash
 ssh-keygen -t mldsa44-ed25519 -f ~/.ssh/nix-homelab-control-node.key -C nix-homelab-control-node
@@ -154,9 +147,8 @@ Store that offline, swap `keys/nix-homelab-signing-backup.pub` for its public ha
 If `secrets/<host>.yaml` is missing, create it, encrypted for the admin key, and for the
 host's key too if `just secrets-keygen <host>` already ran. It asks
 twice for the Technitium admin password, the Cloudflare API token and the `captain` and
-`riley` login passwords. Generate them in your password manager and keep them there. A login
-password needs 15 or more characters with upper case, lower case, a digit and a symbol, and is
-stored as a yescrypt hash. It never replaces a file. `secrets/dcyclops.yaml` already exists.
+`riley` login passwords. Generate them in your password manager and keep them there.
+`secrets/dcyclops.yaml` already exists.
 
 ```bash
 just secrets-init <host>
@@ -181,8 +173,7 @@ just secrets-keygen dcyclops
 
 Then commit `.sops.yaml` and `secrets/<host>.yaml`, before you build the ISO: the ISO installs the
 secrets file as it is then, and a host whose file isn't encrypted for its key can't set its
-login passwords after the push. `just iso` and `just vm create` refuse a file that isn't
-encrypted for the host's key.
+login passwords after the push.
 
 ### Install a VM
 
@@ -199,10 +190,7 @@ and the [host age key](#host-age-key) first, and commit them.
    just vm create dcyclops
    ```
 
-   The ISO **wipes the disk with no prompt**, so attach it only to its own VM. It goes in
-   your Windows Downloads folder. To put it elsewhere on a Windows drive:
-   `just iso_dir=/mnt/e/isos vm create dcyclops`. If creating the VM fails, the script
-   removes what it created, so you can run it again. See [vms.md](vms.md).
+   See [The install ISO](vms.md#the-install-iso) for what the ISO does to the disk.
 
 2. **On:** control node (NixOS-WSL), then Windows. Enable forwarding on the new switches,
    with another UAC prompt:
@@ -240,10 +228,8 @@ yet needs a reinstall (`just vm rebuild dcyclops`) from an ISO built after the
 [host age key](#host-age-key). Otherwise remove `/var/lib/sops-nix/key.txt` on the host with
 `sudo`, then push again.
 
-`just vm create` and `just vm rebuild` forget the old pin. If a host's SSH key changed
-without one of them, push keeps the old pin and fails, so delete
-`~/.ssh/known_hosts.d/<address>` first (`scripts/deploy.sh address <host>` prints the
-address), then push again.
+If push fails because a host's SSH key changed, delete `~/.ssh/known_hosts.d/<address>`
+(`scripts/deploy.sh address <host>` prints the address), then push again.
 
 Then deploy:
 
@@ -253,9 +239,7 @@ just deploy dcyclops
 
 ## 3. Recurring
 
-After a NixOS-WSL restart, run `just vm forwarding enable` again (NixOS-WSL, then
-Windows). To change a login password, run `just set-password <host> <user>`, commit and
-deploy.
+After a NixOS-WSL restart, run `just vm forwarding enable` again (NixOS-WSL, then Windows).
 
 ### Service passwords
 
@@ -271,11 +255,7 @@ sops secrets/dcyclops.yaml
 sops -d --extract '["technitium-admin-password"]' secrets/dcyclops.yaml
 ```
 
-Technitium only reads it on its first start, so rotate in this
-order: change the password in the web interface, logged in with the old one, then put the
-new one in sops and deploy. If `technitium-dns-server-settings` already failed on a mismatch, fix it and run
-`sudo nixos-container run technitium -- systemctl restart technitium-dns-server-settings`
-on the host.
+To rotate it, see [Technitium DNS Server](containers.md#technitium-dns-server).
 
 ### After a compromise
 

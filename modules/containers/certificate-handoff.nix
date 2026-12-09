@@ -26,7 +26,7 @@ let
     inherit name;
     runtimeInputs = [ pkgs.coreutils ] ++ runtimeInputs;
     text = ''
-      # Until then the module only has a self-signed certificate.
+      # Until then the ACME directory only holds a self-signed certificate.
       if [ ! -e ${certDir}/acme-success ]; then
         echo "No issued certificate yet."
         exit 0

@@ -24,7 +24,7 @@
 
 .PARAMETER SwitchName
     Hyper-V virtual switch names whose host vEthernet interface should have
-    forwarding changed. Defaults to 'NixHomelabDev' (dcyclops and dev).
+    forwarding changed. Defaults to 'NixHomelabDev'.
 
 .PARAMETER SkipWsl
     Do not touch the WSL vEthernet interface or its Hyper-V firewall rule.
@@ -61,13 +61,6 @@ function Set-Forwarding
     [CmdletBinding(SupportsShouldProcess = $true)]
     param([Parameter(Mandatory)] $Adapter)
 
-    <#
-    .SYNOPSIS
-    Sets IPv4 forwarding to the requested state on an adapter.
-
-    .PARAMETER Adapter
-    The network adapter to change.
-    #>
     $ifaces = Get-NetIPInterface -InterfaceIndex $Adapter.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue
 
     if (-not $ifaces)
@@ -92,7 +85,6 @@ function Set-Forwarding
     }
 }
 
-# Needs a live check: Microsoft doesn't say whether this firewall is stateful or filters routed traffic.
 function Set-WslFirewallRule
 {
     [CmdletBinding(SupportsShouldProcess = $true)]

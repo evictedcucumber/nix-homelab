@@ -25,7 +25,7 @@ in
     ];
 
     config = {
-      # Only the dashboard, which technitium.<domain> forwards to.
+      # Only the web interface, which technitium.<domain> forwards to.
       containerFirewall.extraOutputRules = "ip daddr ${technitium} tcp dport 53443 accept";
       networking.firewall.allowedTCPPorts = [
         80
@@ -47,7 +47,7 @@ in
         '';
         # One site for the wildcard, so any other name under the domain gets no reply.
         virtualHosts."*.${domain}" = {
-          # The dashboard passes its session token and logins in the query.
+          # The web interface passes its session token and logins in the query.
           logFormat = ''
             output stderr
             format filter {
@@ -84,7 +84,7 @@ in
             @technitium host technitium.${domain}
             handle @technitium {
               reverse_proxy https://${technitium}:53443 {
-                # Its dashboard only has a self-signed certificate.
+                # Its web interface only has a self-signed certificate.
                 transport http {
                   tls_insecure_skip_verify
                   tls_curves x25519mlkem768

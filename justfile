@@ -3,11 +3,9 @@ ssh_user := "captain"
 # The control node's SSH key, which hosts accept for the deploy user
 ssh_key := "~/.ssh/nix-homelab-control-node.key"
 export DEPLOY_USER := ssh_user
-# The Nix secret key that signs closures copied to hosts; scripts honour NIX_HOMELAB_SIGNING_KEY
+# The Nix secret key that signs closures copied to hosts
 signing_key := "~/.config/nix-homelab/signing.key"
 
-# Scripts also honour NIX_HOMELAB_HOST_KEYS (host age keys, default ~/.config/nix-homelab/hosts)
-# and SOPS_AGE_KEY_FILE (admin age key, default ~/.config/sops/age/keys.txt).
 # Host keys are pinned only by 'just secrets-push'. Sharing one connection keeps a deploy under
 # the host's SSH rate limit.
 export NIX_SSHOPTS := "-i " + ssh_key + " -o IdentitiesOnly=yes -o KexAlgorithms=mlkem768x25519-sha256,sntrup761x25519-sha512 -o HostKeyAlgorithms=ssh-mldsa44-ed25519 -o PubkeyAcceptedAlgorithms=ssh-mldsa44-ed25519 -o Ciphers=aes256-gcm@openssh.com,chacha20-poly1305@openssh.com -o MACs=hmac-sha2-512-etm@openssh.com -o UserKnownHostsFile=~/.ssh/known_hosts.d/%h -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ControlMaster=auto -o ControlPath=~/.ssh/nix-homelab-%C -o ControlPersist=60"
