@@ -59,14 +59,14 @@ let
           && lib.all (f: builtins.match "[^[:space:]]*" f != null) c.extraFlags;
       };
 
-  # The name becomes a host user, group, and directory, and nspawn gets the dataDir in a flag.
+  # nspawn gets the dataDir in a flag.
   validDataDir =
     d:
     builtins.match "(/[A-Za-z0-9_.-]+)+" d != null
     && !lib.any (s: s == "." || s == "..") (lib.splitString "/" d);
 
-  # NixOS limits the name's length itself. Group members or another uid would merge into the
-  # container's own host user and group.
+  # The name becomes a host user, group and directory. NixOS limits its length itself.
+  # Group members or another uid would merge into the container's own host user and group.
   validationAssertions =
     name: c:
     let

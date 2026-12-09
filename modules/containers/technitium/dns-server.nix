@@ -303,8 +303,8 @@ in
       RemainAfterExit = true;
       User = user;
       ExecStart = lib.getExe applySettings;
-      # While the server is still starting. Exit 2 is a wrong password, which retrying would
-      # only get the network locked out for, or a rejected certificate.
+      # While the server is still starting. Exit 2 is a wrong password, where retrying risks
+      # locking the account out, or a rejected certificate.
       Restart = "on-failure";
       RestartSec = 10;
       RestartPreventExitStatus = 2;

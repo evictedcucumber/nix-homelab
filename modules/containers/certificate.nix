@@ -10,14 +10,14 @@
 let
   domain = config.networking.domain;
   token = "cloudflare-dns-api-token";
-  # A number, because the build checks the rules where the user doesn't exist. The module
-  # doesn't give the acme user an id of its own, and 399 is the last one NixOS leaves static.
+  # A number, because the build checks the nftables skuid rules where the acme user doesn't exist.
+  # The module gives the acme user no id of its own; 399 is the last one NixOS leaves static.
   acmeUid = 399;
   inherit (config.certificate) staging;
   orders = map (cert: "acme-order-renew-${cert}.service") (lib.attrNames config.security.acme.certs);
 in
 {
-  options.certificate.staging = lib.mkEnableOption "Let's Encrypt's staging service, for a host reinstalled often; only this host's containers and the dev host's Firefox trust its certificates";
+  options.certificate.staging = lib.mkEnableOption "Let's Encrypt's staging service, for a host reinstalled often";
 
   # The containers' DNS over TLS check needs the staging roots to trust the certificate.
   options.containers = lib.mkOption {
