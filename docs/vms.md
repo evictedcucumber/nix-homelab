@@ -1,13 +1,10 @@
 # Hyper-V VMs
 
 `just vm ...` and `just iso` build and manage the VMs `dcyclops` and `dev` on
-the Windows PC, and need NixOS-WSL (see [Machines](hosts.md#machines)) and
+the Windows PC, and need the control node described in [Machines](hosts.md#machines) and
 [PowerShell 7](manual-setup.md#powershell-7). The network they sit on is in
 [networking.md](networking.md). The steps for a first install are in
 [`manual-setup.md`](manual-setup.md#install-a-vm).
-
-Each VM is Generation 2, with nested virtualization and every integration service on, and
-the guest runs the Hyper-V daemons. The script stops if any of that isn't in place.
 
 ## Disks
 
@@ -17,25 +14,18 @@ the guest runs the Hyper-V daemons. The script stops if any of that isn't in pla
 dynamic VHDX files.
 
 **A reinstall or rebuild wipes every disk, including the media mirror.** A rebuild makes
-fresh disks. The mirror is created with `--assume-clean`, so on reused VHDX files
-(`-Reinstall`) its halves may differ until a `check` or `repair` run.
+fresh disks.
 
 ## Files
 
-The ISO goes in your Windows Downloads folder, or in `iso_dir` if set. Hyper-V can't attach
-an ISO from a network share or from inside WSL, so `just vm create` refuses one there. The VM's disks,
-configuration and checkpoints all go in its folder under `E:\Hyper-V VMs`, and the script
-stops if an existing VM has any of them elsewhere. The folder is the VM's name without the
-brackets, such as `nix dcyclops.homelab.zezura.cc`, because PowerShell reads brackets as
-wildcards.
+The ISO goes in your Windows Downloads folder, or in `iso_dir` if set. The VM's files go in
+its folder under `E:\Hyper-V VMs`.
 
 ## The install ISO
 
 The ISO installs the SSH key from `modules/nixos/common.nix`, but sets no passwords: those
-arrive with `just secrets-push`. It **wipes the VM's disks with no prompt**, then powers the
-VM off, and `just vm create` detaches it and starts the VM from its disk. The ISO refuses to
-run in any VM but its own, or on a disk whose size isn't `hyperv.diskGiB`, which must match
-`$VMConfigs` in `scripts/hyper-v/create-nix-vm.ps1`.
+arrive with `just secrets-push`. It **wipes the VM's disks with no prompt**, so attach it
+only to its own VM.
 
 ## Changing the disk layout
 
@@ -48,7 +38,7 @@ the disk. Growing a volume can be done by hand on the host instead, for example
 ## Rebuild, destroy and compact
 
 `just vm rebuild`, `destroy` and `compact` are described in the comments above the `_vm-*`
-recipes in the `justfile`; `compact` only accepts `dcyclops`. After a reinstall,
+recipes in the `justfile`. After a reinstall,
 [push the key before anything else](networking.md#ssh-host-keys). Extra flags after
 `just vm create <vm>` go to `scripts/hyper-v/create-nix-vm.ps1`; see
 `Get-Help scripts/hyper-v/create-nix-vm.ps1 -Full`.
@@ -62,11 +52,10 @@ recipes in the `justfile`; `compact` only accepts `dcyclops`. After a reinstall,
 just vm create dev
 ```
 
-Open `[nix] dev` in Hyper-V Manager. It installs itself, powers off, and `just vm create`
-then detaches the ISO and starts it. It logs in as `root`, which has no password. It's at
-`172.16.1.254`, and uses Technitium on `172.16.1.100` for DNS, so name lookups fail unless
-`dcyclops` is running. Firefox trusts the Let's Encrypt staging roots while `dcyclops` uses
-[staging](containers.md#certificate). It has no SSH and isn't managed by `just deploy`.
+Open `[nix] dev` in Hyper-V Manager. It installs itself, then starts. It logs in as `root`,
+which has no password. It uses `dcyclops`'s Technitium for DNS (see
+[networking.md](networking.md)), so name lookups fail unless `dcyclops` is running. Firefox
+trusts the Let's Encrypt staging roots while `dcyclops` uses [staging](containers.md#certificate). It has no SSH and isn't managed by `just deploy`.
 
 Add a tool for the current shell with `nix shell nixpkgs#<package>`. Packages download
 through Technitium's DNS, and go when the VM does.

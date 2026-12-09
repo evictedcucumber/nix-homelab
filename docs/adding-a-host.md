@@ -6,7 +6,8 @@ A checklist for a new Hyper-V VM, here called `<name>`. Grep for an existing hos
 1. `flake.nix`: add `"<name>"` to `vmHosts`, which also adds its ISO.
 2. `hosts/<name>/configuration.nix`: import `modules/nixos/hyperv.nix` and `hyperv-lvm.nix`
    as `hosts/dcyclops/` does, and set `lan.prefix`, such as `"172.16.2"`. `scripts/deploy.sh`
-   derives the host's address from it.
+   derives the host's address from it. A host in another host's /24 also needs a free
+   `lan.hostNumber`: the default `2` is `dcyclops`'s and `dev` uses `254`.
 3. `.sops.yaml`: add a creation rule for `^secrets/<name>\.yaml$` like the others, then run
    `just secrets-init <name>`. Commit the file.
 4. `justfile`: add the name to the `pattern=` of `_vm-create`, `_vm-compact` and
