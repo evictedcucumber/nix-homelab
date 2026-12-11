@@ -20,6 +20,10 @@ let
         else
           "${config.lan.prefix}.${toString config.lan.hostNumber}";
     };
+  # The LAN, and the containers, which use this server for DNS from their own addresses.
+  recursionSources =
+    import ../../nixos/lan-sources.nix
+    ++ lib.mapAttrsToList (_: c: "${c.localAddress}/32") config.containers;
   # Without a LAN address a name has nothing to point to.
   records = lib.filterAttrs (_: address: address != null) addresses;
 in
@@ -53,6 +57,7 @@ in
       inherit
         upstreams
         nonPublic
+        recursionSources
         records
         dataDir
         ;

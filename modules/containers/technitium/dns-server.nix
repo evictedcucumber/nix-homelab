@@ -4,6 +4,7 @@
   lib,
   pkgs,
   upstreams,
+  recursionSources,
   nonPublic,
   records,
   dataDir,
@@ -17,9 +18,7 @@ let
   # The password with its trailing newline stripped, readable by the service user only.
   password = "/run/technitium-dns-server/password";
   adminUser = "lifepod";
-  # Never blocked. Replaces the web interface's allowed list on every start.
-  allowedDomains = [ ];
-  # The zone for the host's domain, which holds `records` and is replaced on every start.
+  # The zone for the host's domain. Created once, and its A records are made to match `records`.
   zone = config.networking.domain;
 
   # Applied on every start, so this is the source of truth for what the web interface shows.
@@ -27,8 +26,9 @@ let
     forwarders = lib.concatMapStringsSep "," (u: "${u.name} (${u.address})") upstreams;
     forwarderProtocol = "Tls";
     dnssecValidation = true;
-    # Not an open resolver: only private networks get recursion.
-    recursion = "AllowOnlyForPrivateNetworks";
+    # Not an open resolver: only the LAN and the containers get recursion.
+    recursion = "UseSpecifiedNetworkACL";
+    recursionNetworkACL = lib.concatStringsSep "," recursionSources;
     enableBlocking = true;
     # Refreshed every 24 hours, the default.
     blockListUrls = lib.concatStringsSep "," [
@@ -81,6 +81,7 @@ let
     runtimeInputs = [
       pkgs.coreutils
       pkgs.curl
+      pkgs.gnugrep
       pkgs.jq
     ];
     text = ''
@@ -91,15 +92,24 @@ let
 
       # An existing server's web interface may still be on 443, because the environment only
       # applies on the first start. --fail skips DNS over HTTPS answering there.
+      port=
       for _ in {1..60}; do
-        for port in ${toString webSettings.webServiceTlsPort} 443; do
-          if probe "https://127.0.0.1:$port/"; then break 2; fi
+        for candidate in ${toString webSettings.webServiceTlsPort} 443; do
+          if probe "https://127.0.0.1:$candidate/"; then
+            port=$candidate
+            break 2
+          fi
         done
         sleep 1
       done
+      if [ -z "$port" ]; then
+        echo "The web interface answered on neither port in 60 seconds." >&2
+        exit 1
+      fi
       api=https://127.0.0.1:$port/api
 
       password=$(< ${password})
+      token=
       # Sets $token, or leaves it empty with the server's reply in $login_reply.
       login() {
         login_reply=$(printf %s "$password" | request --data-urlencode "user=$1" --data-urlencode pass@- "$api/user/login") || true
@@ -109,16 +119,22 @@ let
       rejected() { jq -e '.status == "error"' <<< "$login_reply" > /dev/null 2>&1; }
       # The token goes in over stdin, so it stays out of the process list.
       authorized() { printf 'Authorization: Bearer %s\n' "$token" | request -H @- "$@"; }
-      # Calls an API path with curl's other arguments, and exits unless the server answers ok.
-      call() {
+      # The server's reason for a reply that isn't ok.
+      reason() { jq -r '"\(.status // "no valid reply")\(if .errorMessage then ": " + .errorMessage else "" end)"' <<< "$1" 2> /dev/null || echo "no valid reply"; }
+      # Calls an API path with curl's other arguments. Prints the reply, or returns 1 unless the
+      # server answers ok.
+      try() {
         local path=$1 reply
         shift
-        reply=$(authorized "$@" "$api/$path")
-        if ! jq -e '.status == "ok"' <<< "$reply" > /dev/null; then
-          echo "$path failed: $(jq -r '.errorMessage // "no valid reply"' <<< "$reply")." >&2
-          exit 1
+        reply=$(authorized "$@" "$api/$path") || true
+        if ! jq -e '.status == "ok"' <<< "$reply" > /dev/null 2>&1; then
+          echo "$path failed: $(reason "$reply")." >&2
+          return 1
         fi
+        printf '%s\n' "$reply"
       }
+      call() { try "$@" > /dev/null || exit 1; }
+      trap '[ -z "$token" ] || authorized -o /dev/null "$api/user/logout" || true' EXIT
 
       login ${adminUser}
       # The server creates its user as admin on the first start, so it is renamed once.
@@ -132,18 +148,20 @@ let
         fi
       fi
       if [ -z "$token" ]; then
-        echo "Login as ${adminUser} failed: $(jq -r '.errorMessage // "no valid reply"' <<< "$login_reply" || true)." >&2
+        echo "Login as ${adminUser} failed: $(reason "$login_reply")." >&2
         if rejected; then
-          echo "The ${credential} secret must be the password the server already has, which it doesn't reset." >&2
+          echo "If the password is wrong, the ${credential} secret must be the one the server already has, which it doesn't reset." >&2
           exit 2
         fi
         exit 1
       fi
-      trap 'authorized -o /dev/null "$api/user/logout" || true' EXIT
 
       call settings/set ${settingArgs webSettings}
       # It moves to its new ports a few seconds after the reply, and only then is 443 free.
-      request --fail --retry 60 --retry-delay 1 --retry-connrefused -o /dev/null https://127.0.0.1:${toString webSettings.webServiceTlsPort}/
+      if ! request --fail --retry 60 --retry-delay 1 --retry-connrefused -o /dev/null https://127.0.0.1:${toString webSettings.webServiceTlsPort}/; then
+        echo "The web interface didn't come up on port ${toString webSettings.webServiceTlsPort}." >&2
+        exit 1
+      fi
       api=https://127.0.0.1:${toString webSettings.webServiceTlsPort}/api
       # The DNS certificate goes in with the settings if the host has already written it. If the
       # server rejects it, the settings go without it. Otherwise it is set after the zone.
@@ -151,18 +169,18 @@ let
       # Returned after the zone is applied: 2 for a rejected certificate, which a retry wouldn't fix.
       status=0
       if [ -e ${certificateFile} ]; then
-        reply=$(authorized ${settingArgs (settings // certificateSettings)} "$api/settings/set")
-        if jq -e '.status == "ok"' <<< "$reply" > /dev/null; then
+        reply=$(authorized ${settingArgs (settings // certificateSettings)} "$api/settings/set") || true
+        if jq -e '.status == "ok"' <<< "$reply" > /dev/null 2>&1; then
           certificate_set=true
           echo "Applied the settings and the DNS certificate."
         elif jq -e '.status == "error"' <<< "$reply" > /dev/null 2>&1; then
-          echo "The DNS certificate was rejected: $(jq -r '.errorMessage // "no valid reply"' <<< "$reply")." >&2
+          echo "The DNS certificate was rejected: $(reason "$reply"). Trying the settings without it." >&2
           certificate_set=rejected
           status=2
           call settings/set ${settingArgs settings}
           echo "Applied the settings without the DNS certificate."
         else
-          echo "settings/set failed: no valid reply." >&2
+          echo "settings/set failed: $(reason "$reply")." >&2
           exit 1
         fi
       else
@@ -170,24 +188,33 @@ let
         echo "Applied the settings."
       fi
 
+      # Nothing is exempt from blocking, so this empties the list the web interface may have.
       call allowed/flush
-      ${lib.optionalString (allowedDomains != [ ]) ''
-        call allowed/import --data-urlencode ${lib.escapeShellArg "allowedZones=${lib.concatStringsSep "," allowedDomains}"}
-      ''}
-      echo "Applied ${toString (lib.length allowedDomains)} allowed domains."
+      echo "Cleared the allowed domains."
 
-      zones=$(authorized "$api/zones/list")
-      if jq -e --arg zone ${lib.escapeShellArg zone} '.response.zones | any(.name == $zone)' <<< "$zones" > /dev/null; then
-        call zones/delete --data-urlencode zone=${lib.escapeShellArg zone}
+      zone_arg=(--data-urlencode zone=${lib.escapeShellArg zone})
+      zones=$(try zones/list)
+      if ! jq -e --arg zone ${lib.escapeShellArg zone} '.response.zones | any(.name == $zone)' <<< "$zones" > /dev/null; then
+        call zones/create "''${zone_arg[@]}" --data-urlencode type=Primary
       fi
-      call zones/create --data-urlencode zone=${lib.escapeShellArg zone} --data-urlencode type=Primary
-      ${lib.concatStringsSep "\n" (
-        lib.mapAttrsToList (
-          name: address:
-          "call zones/records/add --data-urlencode zone=${lib.escapeShellArg zone} --data-urlencode ${lib.escapeShellArg "domain=${name}.${zone}"} --data-urlencode type=A --data-urlencode ${lib.escapeShellArg "ipAddress=${address}"}"
-        ) records
-      )}
-      echo "Replaced the ${zone} zone with ${toString (lib.length (lib.attrNames records))} records."
+      # "name address" lines.
+      wanted=${
+        lib.escapeShellArg (
+          lib.concatStringsSep "\n" (lib.mapAttrsToList (name: address: "${name}.${zone} ${address}") records)
+        )
+      }
+      current=$(try zones/records/get "''${zone_arg[@]}" --data-urlencode domain=${lib.escapeShellArg zone} --data-urlencode listZone=true | jq -r '.response.records[] | select(.type == "A") | "\(.name) \(.rData.ipAddress)"')
+      while read -r name address; do
+        if [ -n "$name" ] && ! grep -qxF "$name $address" <<< "$wanted"; then
+          call zones/records/delete "''${zone_arg[@]}" --data-urlencode "domain=$name" --data-urlencode type=A --data-urlencode "ipAddress=$address"
+        fi
+      done <<< "$current"
+      while read -r name address; do
+        if [ -n "$name" ] && ! grep -qxF "$name $address" <<< "$current"; then
+          call zones/records/add "''${zone_arg[@]}" --data-urlencode "domain=$name" --data-urlencode type=A --data-urlencode "ipAddress=$address"
+        fi
+      done <<< "$wanted"
+      echo "Made the ${zone} zone match its ${toString (lib.length (lib.attrNames records))} records."
 
       # A path to a file that isn't there yet would fail the call, so the first time it waits for
       # the host. After that the server reloads the file whenever it changes.
@@ -198,10 +225,10 @@ let
         done
         # Logs in again, as waiting can outlast the session.
         login ${adminUser}
-        reply=$(authorized ${settingArgs certificateSettings} "$api/settings/set")
-        if ! jq -e '.status == "ok"' <<< "$reply" > /dev/null; then
-          echo "The DNS certificate failed: $(jq -r '.errorMessage // "no valid reply"' <<< "$reply" || true)." >&2
-          # A file the server rejects stays rejected, and a retry would replace the zone each time.
+        reply=$(authorized ${settingArgs certificateSettings} "$api/settings/set") || true
+        if ! jq -e '.status == "ok"' <<< "$reply" > /dev/null 2>&1; then
+          echo "The DNS certificate failed: $(reason "$reply")." >&2
+          # A file the server rejects stays rejected, so a retry wouldn't fix it.
           if jq -e '.status == "error"' <<< "$reply" > /dev/null 2>&1; then
             exit 2
           fi
