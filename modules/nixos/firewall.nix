@@ -1,4 +1,4 @@
-# Default-deny outbound filter for the host, and a rate limit on new SSH connections.
+# Default-deny outbound filter for the host, and SSH only from the LAN sources, rate limited.
 { config, lib, ... }:
 let
   # A number, because the build checks the rules where the user doesn't exist.
@@ -35,8 +35,7 @@ in
           }
         '';
       };
-      # Limits new SSH connections per address. Runs before the firewall, because
-      # extraInputRules comes after its SSH accept.
+      # Limits new SSH connections per address. Runs before the firewall's accept.
       tables.ssh-limit = {
         family = "inet";
         content = ''
@@ -62,6 +61,11 @@ in
 
     firewall = {
       allowPing = false;
+      extraInputRules = ''
+        ip saddr { ${lib.concatStringsSep ", " (import ./lan-sources.nix)} } tcp dport { ${
+          lib.concatMapStringsSep ", " toString config.services.openssh.ports
+        } } accept
+      '';
       filterForward = true;
     };
   };
