@@ -7,7 +7,7 @@ set -uo pipefail
 # Split so this file doesn't match itself.
 age_key='AGE-SECRET''-KEY-'
 # PEM, OpenSSH or PGP private keys, and Nix signing secrets (a name, then 64 bytes in base64).
-other_keys='-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----|^[A-Za-z0-9._-]+:[A-Za-z0-9+/]{86}==$'
+other_keys='-----BEGIN [A-Z ]*PRIVATE KEY( BLOCK)?-----|^[A-Za-z0-9._-]+:[A-Za-z0-9+/]{86}==[[:space:]]*$'
 status=0
 
 fail() {
@@ -25,7 +25,7 @@ for path in "$@"; do
         fail "$path is under secrets/ but isn't a *.yaml file: only sops-encrypted YAML belongs there"
     fi
 
-    if [[ $path =~ (^|/)secrets/[^/]+\.yaml$ ]]; then
+    if [[ $path =~ (^|/)secrets/.+\.yaml$ ]]; then
         if ! grep -q '^sops:' <<< "$content"; then
             fail "$path has no top-level 'sops:' key, so it isn't sops-encrypted"
         elif ! awk '

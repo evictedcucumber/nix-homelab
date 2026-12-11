@@ -1,14 +1,18 @@
+set shell := ["bash", "-euo", "pipefail", "-c"]
+set positional-arguments
+
 # The user that recipes log in as on a host, which has sudo
 ssh_user := "captain"
 # The control node's SSH key, which hosts accept for the deploy user
 ssh_key := "~/.ssh/nix-homelab-control-node.key"
 export DEPLOY_USER := ssh_user
 # The Nix secret key that signs closures copied to hosts
-signing_key := "~/.config/nix-homelab/signing.key"
+signing_key := home_directory() + "/.config/nix-homelab/signing.key"
+export NIX_HOMELAB_SIGNING_KEY := signing_key
 
 # Host keys are pinned only by 'just secrets-push'. Sharing one connection keeps a deploy under
 # the host's SSH rate limit.
-export NIX_SSHOPTS := "-i " + ssh_key + " -o IdentitiesOnly=yes -o KexAlgorithms=mlkem768x25519-sha256,sntrup761x25519-sha512 -o HostKeyAlgorithms=ssh-mldsa44-ed25519 -o PubkeyAcceptedAlgorithms=ssh-mldsa44-ed25519 -o Ciphers=aes256-gcm@openssh.com,chacha20-poly1305@openssh.com -o MACs=hmac-sha2-512-etm@openssh.com -o UserKnownHostsFile=~/.ssh/known_hosts.d/%h -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ControlMaster=auto -o ControlPath=~/.ssh/nix-homelab-%C -o ControlPersist=60"
+export NIX_SSHOPTS := "-i " + ssh_key + " -o IdentitiesOnly=yes -o KexAlgorithms=mlkem768x25519-sha256,sntrup761x25519-sha512 -o HostKeyAlgorithms=ssh-mldsa44-ed25519 -o PubkeyAcceptedAlgorithms=ssh-mldsa44-ed25519 -o Ciphers=aes256-gcm@openssh.com,chacha20-poly1305@openssh.com -o MACs=hmac-sha2-512-etm@openssh.com -o UserKnownHostsFile=~/.ssh/known_hosts.d/%h -o GlobalKnownHostsFile=/dev/null -o UpdateHostKeys=no -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ControlMaster=auto -o ControlPath=~/.ssh/nix-homelab-%C -o ControlPersist=60"
 
 # PowerShell 7, such as "/mnt/c/Program Files/PowerShell/7/pwsh.exe" for the MSI install,
 # or empty for the MSIX install from winget or the Microsoft Store
@@ -42,7 +46,7 @@ check:
 
 # Update all flake inputs, or only the one named
 update input="":
-    nix flake update {{ input }}
+    nix flake update ${1:+"$1"}
 
 # Build a host's system closure without activating it
 [arg("host", pattern="[a-z][a-z0-9-]*")]
@@ -62,7 +66,7 @@ deploy-test host: _known-hosts-dir
 # Reboot the host, which also drops a deploy-test
 [arg("host", pattern="[a-z][a-z0-9-]*")]
 reboot host: _known-hosts-dir
-    address=$(scripts/deploy.sh address {{ host }}) && ssh -t $NIX_SSHOPTS "{{ ssh_user }}@$address" sudo systemctl reboot --when=+2s
+    address=$(scripts/deploy.sh address {{ host }}) && ssh -t $NIX_SSHOPTS -- "{{ ssh_user }}@$address" sudo systemctl reboot --when=+2s
 
 # Report each host's reachability, drift from the repo, failed units and certificate expiry
 status: _known-hosts-dir
@@ -73,12 +77,12 @@ status: _known-hosts-dir
 iso host out=iso_dir:
     [ "{{ host }}" = dev ] || scripts/secrets.sh check {{ host }}
     nix build .#{{ host }}-iso --out-link result-{{ host }}-iso
-    dir="{{ out }}"; dir="${dir:-$({{ downloads }})}" && install -D -m 644 result-{{ host }}-iso/iso/*.iso "$dir/{{ host }}-nix-auto.iso"
+    dir="$2"; dir="${dir:-$({{ downloads }})}" && install -D -m 600 result-{{ host }}-iso/iso/*.iso "$dir/{{ host }}-nix-auto.iso"
 
-# Hyper-V VM via UAC: create|rebuild|destroy|compact|allowlist <host> or forwarding enable|disable; extra flags go to its PowerShell script
+# Hyper-V VM via UAC: create|rebuild|destroy|compact|allowlist <host> or forwarding enable|disable; create and forwarding pass extra flags to their PowerShell script
 [arg("action", pattern="create|rebuild|destroy|compact|allowlist|forwarding")]
 vm action *args:
-    @{{ just_executable() }} iso_dir="{{ iso_dir }}" ssh_user="{{ ssh_user }}" ssh_key="{{ ssh_key }}" pwsh="{{ pwsh }}" _vm-{{ action }} {{ args }}
+    @{{ just_executable() }} iso_dir="{{ iso_dir }}" ssh_user="{{ ssh_user }}" ssh_key="{{ ssh_key }}" pwsh="{{ pwsh }}" _vm-{{ action }} "${@:2}"
 
 # Create the deploy signing key if missing, and write its public half to keys/
 signing-key:
@@ -162,16 +166,18 @@ clean:
 [arg("host", pattern="dcyclops|dev")]
 [private]
 _vm-create host *flags: (iso host iso_dir) _known-hosts-dir
-    dir="{{ iso_dir }}"; dir="${dir:-$({{ downloads }})}" && {{ elevated }} "$(wslpath -wa scripts/hyper-v/create-nix-vm.ps1)" -VM {{ host }} -IsoPath "$(wslpath -wa "$dir/{{ host }}-nix-auto.iso")" -Start {{ flags }}
-    @if [ {{ host }} != dev ]; then rm -f ~/.ssh/known_hosts.d/"$(scripts/deploy.sh address {{ host }})" && echo "{{ host }} has a new SSH host key, so it is no longer trusted and has no age key. Once it has booted, run 'just secrets-push {{ host }}' (compare the fingerprint on its console) and then 'just deploy {{ host }}'."; fi
+    dir="{{ iso_dir }}"; dir="${dir:-$({{ downloads }})}" && {{ elevated }} "$(wslpath -wa scripts/hyper-v/create-nix-vm.ps1)" -VM {{ host }} -IsoPath "$(wslpath -wa "$dir/{{ host }}-nix-auto.iso")" -Start "${@:2}"
+    @if [ "$1" != dev ]; then address=$(scripts/deploy.sh address "$1"); [ -n "$address" ]; rm -f -- ~/.ssh/known_hosts.d/"$address"; echo "{{ host }} has a new SSH host key, so it is no longer trusted and has no age key. Once it has booted, run 'just secrets-push {{ host }}' (compare the fingerprint on its console) and then 'just deploy {{ host }}'."; fi
 
 # Remove a VM and create it again from a fresh ISO; all its data is lost
 [arg("host", pattern="dcyclops|dev")]
+[confirm]
 [private]
 _vm-rebuild host: (_vm-create host "-Rebuild")
 
 # Remove a VM with its disks, ISO and result link
 [arg("host", pattern="dcyclops|dev")]
+[confirm]
 [private]
 _vm-destroy host:
     {{ elevated }} "$(wslpath -wa scripts/hyper-v/create-nix-vm.ps1)" -VM {{ host }} -Destroy
@@ -183,7 +189,7 @@ _vm-destroy host:
 [private]
 _vm-compact host: _known-hosts-dir
     @echo "Type {{ ssh_user }}'s sudo password on {{ host }}; nothing is shown while you do" >&2
-    address=$(scripts/deploy.sh address {{ host }}) && ssh -t $NIX_SSHOPTS "{{ ssh_user }}@$address" sudo fstrim --all --verbose
+    address=$(scripts/deploy.sh address {{ host }}) && ssh -t $NIX_SSHOPTS -- "{{ ssh_user }}@$address" sudo fstrim --all --verbose
     {{ elevated }} "$(wslpath -wa scripts/hyper-v/create-nix-vm.ps1)" -VM {{ host }} -Compact
 
 # Re-resolve and re-apply a VM's internet allowlist, without restarting or reinstalling it
@@ -196,7 +202,7 @@ _vm-allowlist host:
 [arg("action", pattern="enable|disable")]
 [private]
 _vm-forwarding action *flags:
-    {{ elevated }} "$(wslpath -wa scripts/hyper-v/interface-forwarding.ps1)" -Action {{ capitalize(action) }} {{ flags }}
+    {{ elevated }} "$(wslpath -wa scripts/hyper-v/interface-forwarding.ps1)" -Action {{ capitalize(action) }} "${@:2}"
 
 # A switch can't activate a new kernel, initrd or kernel modules, so offer a reboot for those
 [arg("host", pattern="[a-z][a-z0-9-]*")]

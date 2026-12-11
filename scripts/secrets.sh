@@ -13,7 +13,18 @@ admin_identity=${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}
 remote_key=/var/lib/sops-nix/key.txt
 
 usage() {
-    echo "usage: $0 <init|keygen> <host> | $0 set-password <host> <user> | $0 push <host> <target> | $0 check <host> [<target>]" >&2
+    cat << EOF
+usage: $0 <command> <host> [...]
+  init <host>                  create secrets/<host>.yaml from prompted secrets
+  keygen <host>                create the host's age key and set it in .sops.yaml
+  set-password <host> <user>   store a login password hash in secrets/<host>.yaml
+  push <host> <target>         pin the host's SSH key, then install its age key
+  check <host> [<target>]      verify the secrets file, and the target's pin and key
+EOF
+}
+
+usage_error() {
+    usage >&2
     exit 2
 }
 
@@ -22,7 +33,13 @@ die() {
     exit 1
 }
 
-[ $# -ge 2 ] || usage
+case "${1:-}" in
+    -h | --help)
+        usage
+        exit 0
+        ;;
+esac
+[ $# -ge 2 ] || usage_error
 action=$1
 host=$2
 [[ $host =~ ^[a-z][a-z0-9-]*$ ]] || die "invalid host name: $host"
@@ -73,7 +90,7 @@ yaml_entry() {
 parse_target() {
     target=$1
     [[ $target == *@* ]] || target=$user@$target
-    [[ $target =~ ^[A-Za-z0-9._-]+@[A-Za-z0-9._:-]+$ ]] || die "invalid target: $target"
+    [[ $target =~ ^[A-Za-z0-9._-]+@[A-Za-z0-9._:][A-Za-z0-9._:-]*$ ]] || die "invalid target: $target"
     addr=${target#*@}
 }
 
@@ -107,7 +124,7 @@ pin_and_connect() {
         echo "SSH host key pinned for $addr:" >&2
     else
         # Only the type and key are kept, so nothing the host sends can reach the terminal.
-        pinned=$(ssh-keyscan -T 10 -t mldsa44-ed25519 "$addr" 2> /dev/null | awk '$2 == "ssh-mldsa44-ed25519" { print $2, $3; exit }')
+        pinned=$(ssh-keyscan -T 10 -t mldsa44-ed25519 -- "$addr" 2> /dev/null | awk '$2 == "ssh-mldsa44-ed25519" { print $2, $3; exit }')
         [[ $pinned =~ ^ssh-mldsa44-ed25519\ AAAA[A-Za-z0-9+/]+={0,2}$ ]] || die "could not fetch a valid SSH host key from $addr"
         echo "Fetched SSH host key of $addr:" >&2
         fetched=1
@@ -131,7 +148,7 @@ pin_and_connect() {
 
 case "$action" in
     init)
-        [ $# -eq 2 ] || usage
+        [ $# -eq 2 ] || usage_error
         need sops
         need yq
         [ ! -e "$file" ] || die "$file exists: edit it with 'sops $file'"
@@ -160,7 +177,7 @@ case "$action" in
         fi
         ;;
     set-password)
-        [ $# -eq 3 ] || usage
+        [ $# -eq 3 ] || usage_error
         need sops
         login=$3
         read_login_users
@@ -173,7 +190,7 @@ case "$action" in
         echo "Set $login's password in $file. It takes effect at the next 'just secrets-push $host', or deploy for a host that has its key."
         ;;
     keygen)
-        [ $# -eq 2 ] || usage
+        [ $# -eq 2 ] || usage_error
         need age
         need age-keygen
         need sops
@@ -223,7 +240,7 @@ case "$action" in
         echo "Commit .sops.yaml and $file, then run 'just secrets-push $host'."
         ;;
     check)
-        [ $# -eq 2 ] || [ $# -eq 3 ] || usage
+        [ $# -eq 2 ] || [ $# -eq 3 ] || usage_error
         [ -f "$file" ] || die "no $file: run 'just secrets-init $host'"
         read_host_recipient
         [ -n "$host_recipient" ] || die "no key for $host in .sops.yaml: run 'just secrets-keygen $host'"
@@ -243,7 +260,7 @@ case "$action" in
         ssh $NIX_SSHOPTS -- "$target" test -e "$remote_key" || die "$host has no key at $remote_key: run 'just secrets-push $host'"
         ;;
     push)
-        [ $# -eq 3 ] || usage
+        [ $# -eq 3 ] || usage_error
         need age
         need age-keygen
         need yq
@@ -267,5 +284,5 @@ case "$action" in
         [ "$rc" -eq 0 ] || die "could not install the key on $target"
         echo "Installed $host's key at $remote_key and set its login passwords. Deploy it with 'just deploy $host'."
         ;;
-    *) usage ;;
+    *) usage_error ;;
 esac

@@ -14,6 +14,14 @@ user=${DEPLOY_USER:-captain}
 # shellcheck disable=SC2016
 host_info='c: "${c.networking.domain} ${toString (c.containers.proxy.lan.address or null)}\n"'
 
+err=$(mktemp)
+trap 'rm -f -- "$err"' EXIT
+
+# Drops control characters except newline and tab, so a host can't send terminal escapes.
+plain() {
+    tr -d '\000-\010\013-\037\177'
+}
+
 certificate_days() {
     local domain=$1 address=$2 end
     # The proxy serves one wildcard certificate for any name under the domain, so any such name works.
@@ -26,22 +34,20 @@ certificate_days() {
 }
 
 check_host() {
-    local host=$1 address out err domain proxy_address expected running units
+    local host=$1 address out info domain proxy_address expected running units
     address=$(scripts/deploy.sh address "$host" 2> /dev/null) || {
         echo "  ssh:         not managed (no address, or SSH is off)"
         return 0
     }
-    err=$(mktemp)
     # shellcheck disable=SC2086,SC2029
     out=$(ssh -n -o BatchMode=yes -o ConnectTimeout=5 $NIX_SSHOPTS -- "$user@$address" \
-        "readlink -f /run/current-system; systemctl --failed --plain --no-legend | awk '{print \$1}'" 2> "$err") || {
-        echo "  ssh:         unreachable ($(tail -n 1 "$err"))"
-        rm -f -- "$err"
+        "set -o pipefail; readlink -f /run/current-system; systemctl --failed --plain --no-legend | awk '{print \$1}'" 2> "$err") || {
+        echo "  ssh:         unreachable ($(tail -n 1 "$err" | plain))"
         return 1
     }
-    rm -f -- "$err"
     echo "  ssh:         reachable"
 
+    out=$(plain <<< "$out")
     running=$(head -n 1 <<< "$out")
     units=$(tail -n +2 <<< "$out" | paste -sd ' ')
     if expected=$(nix eval --raw ".#nixosConfigurations.$host.config.system.build.toplevel.outPath" 2> /dev/null); then
@@ -60,16 +66,21 @@ check_host() {
         echo "  failed:      none"
     fi
 
-    read -r domain proxy_address < <(nix eval --raw ".#nixosConfigurations.$host.config" --apply "$host_info")
+    info=$(nix eval --raw ".#nixosConfigurations.$host.config" --apply "$host_info") || {
+        echo "  certificate: could not evaluate the repo"
+        return 1
+    }
+    read -r domain proxy_address <<< "$info"
     if [ -n "$proxy_address" ]; then
         echo "  certificate: $(certificate_days "$domain" "$proxy_address")"
     fi
     [ -z "$units" ]
 }
 
+hosts=$(nix eval --raw .#nixosConfigurations --apply 'c: builtins.concatStringsSep "\n" (builtins.attrNames c) + "\n"')
 status=0
 while read -r host; do
     echo "$host"
     check_host "$host" || status=1
-done < <(nix eval --raw .#nixosConfigurations --apply 'c: builtins.concatStringsSep "\n" (builtins.attrNames c) + "\n"')
+done <<< "$hosts"
 exit "$status"

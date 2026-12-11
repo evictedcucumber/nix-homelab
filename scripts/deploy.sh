@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # Builds a host here, signs and copies the closure, then activates it with one sudo prompt.
-# Environment: DEPLOY_USER (default captain), NIX_HOMELAB_SIGNING_KEY, NIX_SSHOPTS (set by just).
+# Environment: DEPLOY_USER (default captain); NIX_HOMELAB_SIGNING_KEY and NIX_SSHOPTS (set by just).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 user=${DEPLOY_USER:-captain}
-key=${NIX_HOMELAB_SIGNING_KEY:-$HOME/.config/nix-homelab/signing.key}
 
 default_address() {
     local address
@@ -52,15 +51,22 @@ esac
 
 target=$user@$(default_address "$host")
 
+: "${NIX_HOMELAB_SIGNING_KEY:?run this through just, which sets it}"
+key=$NIX_HOMELAB_SIGNING_KEY
 [ -s "$key" ] || {
     echo "no signing key at $key: run 'just signing-key'" >&2
+    exit 1
+}
+
+(((8#$(stat -L -c %a -- "$key") & 8#077) == 0)) || {
+    echo "$key is readable by group or others: run 'chmod 600 $key'" >&2
     exit 1
 }
 
 # NIX_SSHOPTS is a word list, so it is left unquoted.
 # shellcheck disable=SC2086,SC2029
 ssh $NIX_SSHOPTS -- "$target" true || {
-    echo "cannot connect to $target: if its host key is unknown or changed, run 'just secrets-push $host' first" >&2
+    echo "cannot connect to $target: if its host key is unknown, run 'just secrets-push $host' first. If it changed (a reinstall), delete the old pin ~/.ssh/known_hosts.d/${target#*@} first" >&2
     exit 1
 }
 
@@ -72,7 +78,7 @@ nix store sign --recursive --key-file "$key" "$out"
 nix copy --to "ssh-ng://$target" "$out"
 
 # shellcheck disable=SC2086,SC2029
-ssh $NIX_SSHOPTS -- "$target" nix store diff-closures /run/current-system "$out" || true
+ssh $NIX_SSHOPTS -- "$target" nix store diff-closures /run/current-system "$out" | tr -d '\000-\010\013-\037\177' || true
 
 read -r -p "Activate this on $host? [y/N] " answer || answer=n
 case "$answer" in
