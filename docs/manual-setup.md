@@ -8,7 +8,7 @@ otherwise. Each step starts with **On:**, naming where it runs:
 
 | Where            | What it is                                                                      |
 | ---------------- | ------------------------------------------------------------------------------- |
-| **Control node** | Where you run `just`, build, sign and deploy, and where the keys live. Either NixOS-WSL on the Windows PC, or a separate NixOS machine |
+| **Control node** | Where you run `just`, build, sign and deploy, and where the keys live. NixOS-WSL on the Windows PC |
 | **Windows**      | The Windows PC with Hyper-V: a UAC prompt, or Hyper-V Manager                    |
 | **Host**         | A shell on the host: SSH in as `captain` from the control node, or its console    |
 | **Host console** | A VM's console in Hyper-V Manager                                                |
@@ -26,6 +26,9 @@ See [Machines](hosts.md#machines).
 | Main deploy signing key      | `~/.config/nix-homelab/signing.key`                        | Password manager                     |
 | Backup deploy signing key    | Not on the control node                                    | Password manager only, never on disk |
 | Login and service passwords  | `secrets/<host>.yaml` (encrypted)                          | In git, and the passwords in the password manager |
+
+Once the keys exist, run `just harden-keys`: `just deploy` refuses a signing key that
+others can read.
 
 ## 1. Control node, once
 
@@ -228,8 +231,9 @@ yet needs a reinstall (`just vm rebuild dcyclops`) from an ISO built after the
 [host age key](#host-age-key). Otherwise remove `/var/lib/sops-nix/key.txt` on the host with
 `sudo`, then push again.
 
-If push fails because a host's SSH key changed, delete `~/.ssh/known_hosts.d/<address>`
-(`scripts/deploy.sh address <host>` prints the address), then push again.
+If a host's SSH key is unknown, push it first. If it changed after a reinstall, delete
+`~/.ssh/known_hosts.d/<address>` first (`scripts/deploy.sh address <host>` prints the
+address), then push again.
 
 Then deploy:
 
@@ -255,7 +259,11 @@ sops secrets/dcyclops.yaml
 sops -d --extract '["technitium-admin-password"]' secrets/dcyclops.yaml
 ```
 
-To rotate it, see [Technitium DNS Server](containers.md#technitium-dns-server).
+To rotate it, the server only reads the secret on its first start, so do these in order:
+
+1. Change the password in the Technitium web interface.
+2. Update the secret: `sops secrets/<host>.yaml`.
+3. Deploy: `just deploy <host>`. The settings unit logs in with the new password.
 
 ### After a compromise
 
@@ -264,7 +272,7 @@ To rotate it, see [Technitium DNS Server](containers.md#technitium-dns-server).
 Pushing the key doesn't change the values, and the old ciphertext stays in git history.
 If a key leaked, or to reinstall a compromised host, delete the host's key file in
 `~/.config/nix-homelab/hosts/`, run `just secrets-keygen <host>` and commit. Then reinstall with
-`just vm rebuild <host>`, which builds a fresh ISO, run `just secrets-push <host>` and deploy.
+`just vm rebuild <host>`, which builds a fresh ISO, [push the key](#push-the-key-and-deploy) and deploy.
 Then change the values with
 `sops secrets/<host>.yaml` and deploy again. If the backup signing key was used on an untrusted
 machine or leaked, replace it as in [Deploy signing key](#deploy-signing-key).

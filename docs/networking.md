@@ -10,20 +10,23 @@ The VMs sit behind `NixHomelabNAT` on `172.16.0.0/16`, which
 
 Microsoft [supports only one NAT per host](https://learn.microsoft.com/en-us/windows-server/virtualization/hyper-v/setup-nat-network),
 so running both labs is unsupported, and `just vm create` warns when it finds another NAT.
-If VM networking misbehaves with both in place, check `Get-NetNat` first. `just vm create`
-also stops if another adapter has an address in `172.16.0.0/16`.
+If VM networking misbehaves with both in place, check `Get-NetNat` first. WSL can also
+clash with the NAT: if WSL picks a `172.16.x` subnet before the NAT and switch exist,
+`just vm create` stops. Free that subnet, such as by restarting WSL, then run it again.
 
 Run `just vm forwarding enable` to turn on forwarding for the lab switches and the WSL
 adapter (see its help for what it changes). Run it again after a WSL restart.
 
 ## Internet access
 
-`just vm create dcyclops` limits it to private ranges and a short allowlist of internet
+`just vm create dcyclops` limits it to the LAN, WSL and a short allowlist of internet
 endpoints (`$InternetAllowlist` in `scripts/hyper-v/create-nix-vm.ps1`), with Hyper-V port
 ACLs on its network adapter. `dev` has no ACLs. `LimitInternet` in `$VMConfigs` picks which
 VMs are limited.
 
-A limited VM can reach every private range, including the Windows host and the LAN.
+The LAN and WSL are the ranges in `modules/nixos/lan-sources.nix`: `192.168.1.0/24` and
+`172.16.0.0/12`. They are also the only ones that can reach the hosts' SSH and services.
+A limited VM can reach both, including the Windows host.
 `just vm forwarding enable` blocks WSL, but that hasn't been checked on a running VM.
 
 Names are resolved when `just vm create` runs. If certificate renewal starts failing because
@@ -31,9 +34,8 @@ Let's Encrypt changed addresses, run `just vm allowlist dcyclops`.
 
 ## SSH host keys
 
-After any install, run `just secrets-push <host>` before `just deploy`, `just reboot` or
-`just vm compact`, which all fail until then. See
-[manual-setup.md](manual-setup.md#push-the-key-and-deploy) for how a key is pinned.
+After any install, [push the key](manual-setup.md#push-the-key-and-deploy) before
+`just deploy`, `just reboot` or `just vm compact`, which all fail until then.
 
 ## Service addresses
 

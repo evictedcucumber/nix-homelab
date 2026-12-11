@@ -18,13 +18,14 @@ fresh disks.
 
 ## Files
 
-The ISO goes in your Windows Downloads folder, or in `iso_dir` if set. The VM's files go in
-its folder under `E:\Hyper-V VMs`.
+The ISO goes in your Windows Downloads folder, or in `iso_dir` (a variable at the top of the
+`justfile`) if set. The VM's files go in its folder under `E:\Hyper-V VMs`, the path set as
+`$VMPath` in `scripts/hyper-v/create-nix-vm.ps1`.
 
 ## The install ISO
 
 The ISO installs the SSH key from `modules/nixos/common.nix`, but sets no passwords: those
-arrive with `just secrets-push`. It **wipes the VM's disks with no prompt**, so attach it
+arrive when you [push the key](manual-setup.md#push-the-key-and-deploy). It **wipes the VM's disks with no prompt**, so attach it
 only to its own VM.
 
 ## Changing the disk layout
@@ -37,11 +38,17 @@ the disk. Growing a volume can be done by hand on the host instead, for example
 
 ## Rebuild, destroy and compact
 
-`just vm rebuild`, `destroy` and `compact` are described in the comments above the `_vm-*`
-recipes in the `justfile`. After a reinstall,
+`just vm rebuild` and `destroy` delete the VM's data, so they ask you to confirm first.
+`compact`, `allowlist` and `forwarding` are described in the comments above the `_vm-*`
+recipes in the `justfile`: `allowlist` re-resolves the internet allowlist
+([Internet access](networking.md#internet-access)), and `forwarding` is in
+[networking.md](networking.md). After a reinstall,
 [push the key before anything else](networking.md#ssh-host-keys). Extra flags after
 `just vm create <vm>` go to `scripts/hyper-v/create-nix-vm.ps1`; see
 `Get-Help scripts/hyper-v/create-nix-vm.ps1 -Full`.
+
+The `pre-os-install` checkpoint, taken before each install, is permanent on purpose: don't
+delete it. `just vm destroy` removes it along with the VM.
 
 ## The dev desktop
 

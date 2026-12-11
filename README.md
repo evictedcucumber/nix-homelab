@@ -36,6 +36,8 @@ Deploy changes to a VM first:
 just deploy dcyclops
 ```
 
+Run `just check` before you commit, and `just status` to see whether the hosts match the repo.
+
 ## Documentation
 
 - [`docs/manual-setup.md`](docs/manual-setup.md): the setup steps only a person can do

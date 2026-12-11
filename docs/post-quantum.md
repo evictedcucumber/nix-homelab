@@ -32,7 +32,7 @@ blocklist host or LAN client without ML-KEM can't connect to Technitium.
 | lego to Let's Encrypt | Classical TLS key exchange: Let's Encrypt refuses X25519MLKEM768 | Let's Encrypt accepting ML-KEM. Go offers it first already | Nothing until then; to enforce it, a lego setting for TLS groups |
 | NTS (`chrony` to `time.cloudflare.com`) | Classical TLS key exchange | GnuTLS in nixpkgs built with ML-KEM, and `time.cloudflare.com` accepting it | Check that `chrony` negotiates it, then update [hosts.md](hosts.md) |
 | Nix store signing | Ed25519 | Nix supporting ML-DSA signatures (Determinate Nix has them behind the experimental `cnsa` feature) | New keys with `just signing-key`, and `trusted-public-keys` in `modules/nixos/common.nix` |
-| Quad9 as a second DNS provider | Removed | Quad9 accepting X25519MLKEM768 on port 853 | Add it back to `modules/nixos/dns-upstreams.nix` and the firewall rule in `scripts/hyper-v/create-nix-vm.ps1` |
+| Quad9 as a second DNS provider | Removed | Quad9 accepting X25519MLKEM768 on port 853 | Add it back to `modules/nixos/dns-upstreams.nix` and to `$InternetAllowlist` in `scripts/hyper-v/create-nix-vm.ps1` |
 
 ## Stronger levels waiting
 

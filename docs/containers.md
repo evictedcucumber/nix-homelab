@@ -4,7 +4,7 @@
 [NixOS containers](https://nixos.org/manual/nixos/stable/#ch-containers). Nothing changes
 on a host until a container is listed in `modules/containers/default.nix`. Each one lives
 in its own `modules/containers/<name>/` and imports `../framework`. The framework's options
-(`lan`, `uid`, `dataDir`, `credentials`, `restartAlways`, `containerDns`) are described in the
+(`lan`, `uid`, `dataDir`, `credentials`, `containerDns`) are described in the
 option descriptions in `modules/containers/framework/*.nix`.
 
 ## Adding a container
@@ -19,7 +19,7 @@ option descriptions in `modules/containers/framework/*.nix`.
 3. Add the directory to the imports in `modules/containers/default.nix`.
 4. To reach it from the host's network, list its `lan.ports` and set `lan.hostNumber`, an
    unused last octet other than the host's (`2`) and the gateway's (`1`). The host only
-   forwards from private ranges to it, and can't reach the container through that address,
+   forwards to it from the ranges in `modules/nixos/lan-sources.nix`, and can't reach the container through that address,
    so use its `10.233.0.x` one.
 5. If its web interface needs a username, make it `lifepod`.
 
@@ -64,8 +64,8 @@ turning off `privateNetwork`. Keep a container's data in its `dataDir`, and reac
 `lan.ports`.
 
 A container with `credentials` doesn't start until all its secrets exist on the host. On a
-fresh install it skips the start, and starts once `just secrets-push` and the next deploy
-bring them.
+fresh install it skips the start, and starts once [the key is pushed](manual-setup.md#push-the-key-and-deploy)
+and the next deploy brings them.
 
 ## Technitium DNS Server
 
@@ -79,9 +79,8 @@ machine, `dig @172.16.1.100 example.com` tests plain DNS (`dig` isn't on the hos
 
 The web interface isn't on the LAN address: use `https://technitium.homelab.zezura.cc`, through
 the proxy, from a client that uses Technitium for DNS. Log in as `lifepod`, with
-`technitium-admin-password` from `secrets/<host>.yaml`. The server only reads that password
-on its first start, so rotate it in the order in
-[manual-setup.md](manual-setup.md#service-passwords). Don't set up 2FA on the admin: the
+`technitium-admin-password` from `secrets/<host>.yaml`. To rotate it, follow
+[Service passwords](manual-setup.md#service-passwords). Don't set up 2FA on the admin: the
 settings unit logs in with the password only, so every later settings, zone and certificate
 apply would fail.
 
