@@ -18,3 +18,10 @@
 # signing key
 keys.txt
 *.key
+
+# Other private keys and environment files
+*.age
+id_*
+.env
+.env.*
+*.p12
