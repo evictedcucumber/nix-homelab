@@ -8,5 +8,5 @@ pre-commit:
     secrets:
       run: scripts/check-secrets.sh {staged_files}
     eval:
-      glob: ["*.nix", "flake.lock"]
+      glob: ["*.nix", "flake.lock", "keys/*.pub", "*.pem"]
       run: nix flake check --no-build
