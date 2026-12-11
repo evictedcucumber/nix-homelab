@@ -195,8 +195,9 @@ check_classical() {
     fi
 
     for key in $PQ_NIX_KEYS; do
-        bytes=$(base64 -d <<< "${key#*:}" 2> /dev/null | wc -c)
-        if ((bytes == 32)); then
+        if ! bytes=$(base64 -d <<< "${key#*:}" 2> /dev/null | wc -c); then
+            report FAIL "Nix signing key ${key%%:*}: not valid base64"
+        elif ((bytes == 32)); then
             report CLASSICAL "Nix signing key ${key%%:*}: Ed25519; needs Nix to support ML-DSA"
         else
             report PASS "Nix signing key ${key%%:*}: $bytes-byte key, not Ed25519"
