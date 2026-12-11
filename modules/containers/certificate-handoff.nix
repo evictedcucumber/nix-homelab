@@ -62,14 +62,13 @@ in
     after = [ "container@${container}.service" ];
     unitConfig = {
       RequiresMountsFor = hostDir;
-      StartLimitIntervalSec = 600;
-      StartLimitBurst = 10;
+      # Retries until the container's data directory exists, which can take a while on a fresh install.
+      StartLimitIntervalSec = 0;
     };
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
       ExecStart = lib.getExe script;
-      # The container's data directory may not exist yet.
       Restart = "on-failure";
       RestartSec = 30;
       # Root, as only root can enter the data directories, with just the rights to reach the

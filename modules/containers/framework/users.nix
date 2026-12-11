@@ -6,6 +6,7 @@ let
   inherit (config) containers;
   withData = lib.filterAttrs (_: c: c.dataDir != null) containers;
   hostDir = import ./host-dir.nix;
+  nspawnFlags = import ./nspawn-flags.nix;
 in
 {
   options.containers = lib.mkOption {
@@ -29,9 +30,7 @@ in
           };
 
           config = {
-            extraFlags = lib.optional (
-              config.dataDir != null
-            ) "--bind=${hostDir name}:${config.dataDir}:owneridmap";
+            extraFlags = lib.optional (config.dataDir != null) (nspawnFlags.bind name config.dataDir);
 
             config = {
               users.users.${name} = {
@@ -63,11 +62,19 @@ in
     systemd.services = lib.mapAttrs' (
       name: c:
       lib.nameValuePair "container@${name}" {
-        preStart = ''
-          install -d -o ${toString c.uid} -g ${toString c.uid} -m 0700 ${lib.escapeShellArg (hostDir name)}
-          mkdir -p ${lib.escapeShellArg "/var/lib/nixos-containers/${name}${dirOf c.dataDir}"}
-          install -d -o 1000 -g 1000 -m 0700 ${lib.escapeShellArg "/var/lib/nixos-containers/${name}${c.dataDir}"}
-        '';
+        preStart =
+          let
+            root = "/var/lib/nixos-containers/${name}";
+            data = lib.escapeShellArg "${root}${c.dataDir}";
+          in
+          ''
+            install -d -o ${toString c.uid} -g ${toString c.uid} -m 0700 ${lib.escapeShellArg (hostDir name)}
+            # The container writes this tree, so a symlink in it could aim root's mkdir and chown at the host.
+            # The container is stopped now, so nothing can plant one after this check.
+            [ "$(realpath -m -- ${data})" = ${data} ] || { echo "Symlink in the container's data path." >&2; exit 1; }
+            mkdir -p ${lib.escapeShellArg "${root}${dirOf c.dataDir}"}
+            install -d -o 1000 -g 1000 -m 0700 ${data}
+          '';
       }
     ) withData;
   };

@@ -3,6 +3,7 @@
 { config, lib, ... }:
 let
   host = config;
+  nspawnFlags = import ./nspawn-flags.nix;
 in
 {
   options.containers = lib.mkOption {
@@ -18,7 +19,7 @@ in
           };
 
           config.extraFlags = map (
-            id: "--load-credential=${id}:${host.sops.secrets.${id}.path}"
+            id: nspawnFlags.credential id host.sops.secrets.${id}.path
           ) config.credentials;
         }
       )
@@ -37,24 +38,26 @@ in
 
     # On a fresh install the secrets only arrive with `just secrets-push` and the next deploy, and
     # sops-nix restarts nothing for that first decryption. Until then a container skips its start
-    # instead of failing every few seconds, and it starts once they show up.
+    # instead of failing every few seconds. Each secret that shows up tries it, so the last one
+    # starts it. Each has its own target, since a path unit retriggers once its target stops.
     systemd = lib.mkMerge (
       lib.mapAttrsToList (
         name: c:
         let
-          paths = map (id: config.sops.secrets.${id}.path) c.credentials;
-          target = "container-${name}-credentials";
+          units = lib.listToAttrs (
+            map (id: lib.nameValuePair "container-${name}-${id}" config.sops.secrets.${id}.path) c.credentials
+          );
         in
         lib.mkIf (c.credentials != [ ]) {
-          services."container@${name}".unitConfig.ConditionPathExists = paths;
-          paths.${target} = {
+          services."container@${name}".unitConfig.ConditionPathExists = lib.attrValues units;
+          paths = lib.mapAttrs (unit: path: {
             wantedBy = [ "paths.target" ];
             pathConfig = {
-              PathExists = paths;
-              Unit = "${target}.target";
+              PathExists = path;
+              Unit = "${unit}.target";
             };
-          };
-          targets.${target}.wants = [ "container@${name}.service" ];
+          }) units;
+          targets = lib.mapAttrs (_: _: { wants = [ "container@${name}.service" ]; }) units;
         }
       ) config.containers
     );

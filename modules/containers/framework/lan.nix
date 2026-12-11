@@ -6,11 +6,13 @@ let
   host = config;
   withNumber = lib.filterAttrs (_: c: c.lan.hostNumber != null) config.containers;
   numbers = lib.mapAttrsToList (_: c: c.lan.hostNumber) withNumber;
-  duplicates = lib.unique (lib.filter (n: lib.count (m: m == n) numbers > 1) numbers);
+  duplicates = xs: lib.unique (lib.filter (x: lib.count (y: y == x) xs > 1) xs);
+
+  addresses = lib.filter (a: a != null) (lib.mapAttrsToList (_: c: c.lan.address) config.containers);
 
   ports = lib.concatMap (c: c.lan.ports) (lib.attrValues config.containers);
 
-  privateRanges = "{ 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 }";
+  sources = "{ ${lib.concatStringsSep ", " (import ../../nixos/lan-sources.nix)} }";
 
   exposed = lib.filterAttrs (_: c: c.lan.address != null && c.localAddress != null) config.containers;
 
@@ -21,15 +23,12 @@ let
     else
       "meta l4proto { ${lib.concatStringsSep ", " p.protocols} } th dport ${toString p.port}";
 
-  dnat =
-    c: p:
-    "${match p} dnat to ${c.localAddress}${lib.optionalString (p.to != null) ":${toString p.to}"}";
+  dnat = c: p: "${match p} dnat to ${c.localAddress}";
 
   prerouting =
     c:
     lib.concatMapStringsSep "\n" (
-      p:
-      ''iifname != "lo" iifname != "ve-*" ip daddr ${c.lan.address} ip saddr ${privateRanges} ${dnat c p}''
+      p: ''iifname != "lo" iifname != "ve-*" ip daddr ${c.lan.address} ip saddr ${sources} ${dnat c p}''
     ) c.lan.ports;
 
   # The drop keeps the host's own services, such as SSH, off this address.
@@ -86,11 +85,6 @@ in
                       type = lib.types.port;
                       description = "Port on the address.";
                     };
-                    to = lib.mkOption {
-                      type = lib.types.nullOr lib.types.port;
-                      default = null;
-                      description = "Port in the container. Null for the same one.";
-                    };
                     protocols = lib.mkOption {
                       type = lib.types.listOf (
                         lib.types.enum [
@@ -105,7 +99,7 @@ in
                 }
               );
               default = [ ];
-              description = "What the address forwards to the container, and only to clients on private ranges.";
+              description = "What the address forwards to the container, and only to clients on the networks in modules/nixos/lan-sources.nix.";
             };
           };
         }
@@ -130,8 +124,14 @@ in
     {
       assertions = [
         {
-          assertion = duplicates == [ ];
-          message = "Containers share lan.hostNumber ${lib.concatMapStringsSep ", " toString duplicates}.";
+          assertion = duplicates numbers == [ ];
+          message = "Containers share lan.hostNumber ${
+            lib.concatMapStringsSep ", " toString (duplicates numbers)
+          }.";
+        }
+        {
+          assertion = duplicates addresses == [ ];
+          message = "Containers share lan.address ${lib.concatStringsSep ", " (duplicates addresses)}.";
         }
         {
           assertion = lib.all (p: p.protocols != [ ] && lib.allUnique p.protocols) ports;

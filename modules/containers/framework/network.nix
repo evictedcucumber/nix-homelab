@@ -8,9 +8,7 @@ let
   subnet = "${prefix}.0/24";
   hostAddress = "${prefix}.1";
 
-  # Idmapped, so files keep their in-container UIDs on disk. Otherwise nspawn could fall back to
-  # chowning the container's files, and the data directory's owner wouldn't be the one it expects.
-  ownershipFlag = "--private-users-ownership=map";
+  nspawnFlags = import ./nspawn-flags.nix;
 
   containers = lib.attrValues config.containers;
   addresses = map (c: c.localAddress) containers;
@@ -29,9 +27,9 @@ let
   # Anything else, including an entry with several flags in it, breaks the isolation.
   frameworkFlags =
     name: c:
-    [ ownershipFlag ]
-    ++ lib.optional (c.dataDir != null) "--bind=${import ./host-dir.nix name}:${c.dataDir}:owneridmap"
-    ++ map (id: "--load-credential=${id}:${host.sops.secrets.${id}.path}") c.credentials;
+    [ nspawnFlags.ownership ]
+    ++ lib.optional (c.dataDir != null) (nspawnFlags.bind name c.dataDir)
+    ++ map (id: nspawnFlags.credential id host.sops.secrets.${id}.path) c.credentials;
 
   # Each option a container could use to regain host privileges, with whether it is left alone.
   containerAssertions =
@@ -141,7 +139,7 @@ in
           config = {
             privateNetwork = true;
             privateUsers = "pick";
-            extraFlags = [ ownershipFlag ];
+            extraFlags = [ nspawnFlags.ownership ];
             autoStart = lib.mkDefault true;
             inherit hostAddress;
 
