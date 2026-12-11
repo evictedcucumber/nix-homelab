@@ -9,18 +9,9 @@
   virtualisation.hypervGuest.enable = true;
   nixpkgs.hostPlatform = "x86_64-linux";
 
-  # The driver behind the Guest Service Interface, which hv-fcopy uses.
-  boot.kernelModules = [ "uio_hv_generic" ];
-
   # Hyper-V keeps the RTC in the host's local time, but rtc_cmos reads it as UTC. Without the
   # driver, only Hyper-V's time sync sets the clock at boot.
   boot.blacklistedKernelModules = [ "rtc_cmos" ];
-
-  # nixpkgs prefixes this condition with /dev/vmbus/, so hv-fcopy never starts.
-  systemd.services.hv-fcopy.unitConfig.ConditionPathExists = [
-    ""
-    "/sys/bus/vmbus/devices/eb765408-105f-49b6-b4aa-c123b64d17d4/uio"
-  ];
 
   boot.loader = {
     systemd-boot.enable = true;

@@ -23,8 +23,8 @@
     Enable or Disable.
 
 .PARAMETER SwitchName
-    Hyper-V virtual switch names whose host vEthernet interface should have
-    forwarding changed. Defaults to 'NixHomelabDev'.
+    The lab's Hyper-V virtual switch, whose host vEthernet interface should have
+    forwarding changed. Only 'NixHomelabDev' exists, and it is the default.
 
 .PARAMETER SkipWsl
     Do not touch the WSL vEthernet interface or its Hyper-V firewall rule.
@@ -41,6 +41,7 @@ param(
     [ValidateSet('Enable', 'Disable')]
     [string]$Action,
 
+    [ValidateSet('NixHomelabDev')]
     [string[]]$SwitchName = @('NixHomelabDev'),
     [switch]$SkipWsl
 )
@@ -52,6 +53,7 @@ $State = $Action -eq 'Enable' ? 'Enabled' : 'Disabled'
 $WslAdapterNames = @('vEthernet (WSL)', 'vEthernet (WSL (Hyper-V firewall))')
 $WslVmCreatorId = '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}'
 $FirewallRuleName = 'NixHomelab-Block-Lab-To-WSL'
+# Repeats the subnet in create-nix-vm.ps1, which cannot be dot-sourced: it acts on load.
 $LabSubnets = @{
     'NixHomelabDev' = '172.16.1.0/24'
 }
@@ -114,8 +116,8 @@ function Set-WslFirewallRule
     }
 }
 
-# Disable must remove the rule even when no adapter is found.
-if ($Action -eq 'Disable' -and -not $SkipWsl)
+# Enable adds the rule before forwarding is on, and Disable removes it even when no adapter is found.
+if (-not $SkipWsl)
 {
     Set-WslFirewallRule
 }
@@ -159,8 +161,3 @@ if ($adapters.Count -eq 0)
 $adapters |
     Sort-Object -Property ifIndex -Unique |
     ForEach-Object { Set-Forwarding -Adapter $_ }
-
-if ($Action -eq 'Enable' -and -not $SkipWsl)
-{
-    Set-WslFirewallRule
-}

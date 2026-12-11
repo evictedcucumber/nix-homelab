@@ -44,8 +44,11 @@ try
 
     $userSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 
+    # Parameter names pass raw, `-Name:value` keeps its name and quotes the value, all else is quoted.
     $arguments = $args | ForEach-Object {
-        "$_" -match '^-[A-Za-z]\w*:?$' ? "$_" : (ConvertTo-Literal "$_")
+        if ("$_" -match '\A-[A-Za-z]\w*:?\z') { "$_" }
+        elseif ("$_" -match '(?s)\A(-[A-Za-z]\w*:)(.+)\z') { $Matches[1] + (ConvertTo-Literal $Matches[2]) }
+        else { ConvertTo-Literal "$_" }
     }
 
     # Passed on the command line, so only the copied script is read from disk. The open handle
@@ -75,7 +78,10 @@ try
     Remove-Item -LiteralPath `$log -Force -ErrorAction SilentlyContinue
     `$actual = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData(`$handle))
     if (`$actual -ne '$hash') { throw "`$script changed after it was copied." }
+    `$global:LASTEXITCODE = 0
     & `$script $arguments *>&1 | Tee-Object -LiteralPath `$log
+    # 70 is reserved for the "not locked" case below
+    exit (`$global:LASTEXITCODE -eq 70 ? 1 : `$global:LASTEXITCODE)
 }
 catch
 {
@@ -109,5 +115,9 @@ catch
 finally
 {
     # No -Force: it clears file attributes first, which the locked folder doesn't allow.
-    Remove-Item -LiteralPath $workDir -Recurse
+    Remove-Item -LiteralPath $workDir -Recurse -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $workDir)
+    {
+        Write-Warning "Could not remove $workDir."
+    }
 }

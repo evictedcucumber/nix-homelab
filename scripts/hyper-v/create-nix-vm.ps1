@@ -11,7 +11,8 @@
     which only works while it is Off (see -Force). Creation is rolled back on failure.
 
     Booting the ISO runs the unattended installer, which wipes every disk. So the ISO is
-    attached only to a VM whose system disk is still blank (under 1 GiB on disk), or with
+    attached only to a VM whose system disk is still blank (under 1 GiB on disk, checkpoints
+    included), or with
     -Reinstall or -Rebuild. With -Start the script waits up to 30 minutes for the
     installer to power the VM off, detaches the ISO and boots from disk. If the install
     does not finish, it detaches the ISO and throws. Without -Start, detach the ISO by
@@ -29,8 +30,9 @@
     Which VM to manage: dcyclops (ephemeral dev VM) or dev (ephemeral desktop VM).
 
 .PARAMETER IsoPath
-    Autoinstall ISO to mount in the VM's DVD drive. Must be on a local disk. Required
-    unless -Destroy, -Compact or -Allowlist is given, and rejected with -Allowlist.
+    Autoinstall ISO to mount in the VM's DVD drive, named like the VM: <VM>-*.iso. Must
+    be on a local disk. Required unless -Destroy, -Compact or -Allowlist is given, and
+    rejected with them.
 
 .PARAMETER Force
     Shut the VM down if it is running so offline-only settings can be applied. It is
@@ -42,12 +44,12 @@
 
 .PARAMETER Rebuild
     Remove the VM with its checkpoints and VHD directory, then create it again with the
-    ISO attached. Ephemeral VMs only. WARNING: all VM data is lost. Cannot be combined
+    ISO attached. WARNING: all VM data is lost. Cannot be combined
     with another action.
 
 .PARAMETER Destroy
     Remove the VM with its checkpoints and VHD directory, keeping the switch and NAT.
-    Ephemeral VMs only. WARNING: all VM data is lost. Cannot be combined with another action.
+    WARNING: all VM data is lost. Cannot be combined with another action.
 
 .PARAMETER Compact
     Shut the VM down (never powering it off), compact its attached disks and start it
@@ -61,7 +63,7 @@
 
 .PARAMETER Start
     Start the VM after configuring it. After an install, also wait for it to finish,
-    detach the ISO and restart the VM.
+    detach the ISO and restart the VM. Rejected with -Destroy, -Compact and -Allowlist.
 
 .EXAMPLE
     .\create-nix-vm.ps1 -VM dcyclops -IsoPath E:\isos\dcyclops-nix-auto.iso -Rebuild -Start
@@ -116,12 +118,18 @@ if ($actions.Count -gt 1)
     throw "-$($actions -join ', -') cannot be combined. Use only one of -Destroy, -Compact, -Allowlist, -Rebuild and -Reinstall."
 }
 
-if ($Allowlist)
+# Parameters each action would silently ignore.
+$ignoredBy = @{
+    Allowlist = 'Start', 'Force', 'IsoPath'
+    Destroy   = 'Start', 'IsoPath'
+    Compact   = 'Start', 'IsoPath'
+}
+foreach ($action in $ignoredBy.Keys | Where-Object { $PSBoundParameters[$_] })
 {
-    $ignored = 'Start', 'Force', 'IsoPath' | Where-Object { $PSBoundParameters.ContainsKey($_) }
+    $ignored = $ignoredBy[$action] | Where-Object { $PSBoundParameters.ContainsKey($_) }
     if ($ignored)
     {
-        throw "-Allowlist only refreshes the port ACLs and cannot be combined with -$($ignored -join ', -')."
+        throw "-$action cannot be combined with -$($ignored -join ', -')."
     }
 }
 
@@ -134,26 +142,24 @@ $VMConfigs = @{
         VHDSize       = 512GB
         DataVHDSize   = 8TB
         DataVHDCount  = 2
-        Ephemeral     = $true
         LimitInternet = $true
-        SwitchName    = "NixHomelabDev"
-        HostIPAddress = "172.16.1.1"
-        Subnet        = "172.16.1.0/24"
     }
     dev = @{
         Name          = "[nix] dev"
         MemoryStartup = 4GB
         CPUCount      = 2
         VHDSize       = 16GB
-        Ephemeral     = $true
         LimitInternet = $false
-        SwitchName    = "NixHomelabDev"
-        HostIPAddress = "172.16.1.1"
-        Subnet        = "172.16.1.0/24"
     }
 }
 
 $VMConfig = $VMConfigs[$VM]
+
+# Every VM shares this switch and subnet. interface-forwarding.ps1 repeats the subnet.
+$SwitchName = "NixHomelabDev"
+$HostIPAddress = "172.16.1.1"
+$Subnet = "172.16.1.0/24"
+$PrefixLength = [int]($Subnet -split "/")[1]
 
 $Name = $VMConfig.Name
 
@@ -180,6 +186,19 @@ function Get-BaseVhdPath([string]$Path)
     $vhd.Path
 }
 
+# A checkpoint's .avhdx holds only the changes, so the disk's size is the whole chain's.
+function Get-VhdChainFileSize([string]$Path)
+{
+    $total = 0
+    $vhd = Get-VHD -Path $Path
+    while ($vhd)
+    {
+        $total += $vhd.FileSize
+        $vhd = $vhd.ParentPath ? (Get-VHD -Path $vhd.ParentPath) : $null
+    }
+    $total
+}
+
 function Get-LabDiskDrive([string]$BaseVhdPath)
 {
     Get-VMHardDiskDrive -VM (Get-LabVM) -ErrorAction SilentlyContinue |
@@ -187,15 +206,8 @@ function Get-LabDiskDrive([string]$BaseVhdPath)
         Select-Object -First 1
 }
 
-$Ephemeral = $VMConfig.Ephemeral
-
 $MemoryStartup = $VMConfig.MemoryStartup
 $CPUCount = $VMConfig.CPUCount
-
-$SwitchName = $VMConfig.SwitchName
-$HostIPAddress = $VMConfig.HostIPAddress
-$Subnet = $VMConfig.Subnet
-$PrefixLength = [int]($Subnet -split "/")[1]
 
 # Every switch shares this lab's own NAT. Its 172.16.0.0/16 prefix contains
 # each VM's /24 subnet.
@@ -203,8 +215,9 @@ $NatName = "NixHomelabNAT"
 $NatPrefix = "172.16.0.0/16"
 $LabAdapterAliases = @("vEthernet (NixHomelabDev)")
 
-# The VM's port ACLs allow these and deny everything else, in both directions.
-$PrivateRanges = @("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+# The VM's port ACLs allow these and deny everything else, in both directions. They must
+# match modules/nixos/lan-sources.nix.
+$PrivateRanges = @("192.168.1.0/24", "172.16.0.0/12")
 
 # Names resolve on each run with plain DNS from $AllowlistResolver (the guest uses DNS over TLS).
 # Let's Encrypt publishes no addresses, so rerun to pick up new ones.
@@ -219,6 +232,9 @@ $InternetAllowlist = @(
     @{ Remote = "acme-v02.api.letsencrypt.org", "acme-staging-v02.api.letsencrypt.org"; Protocol = "TCP"; Port = 443 }
 )
 $AllowlistResolver = "1.1.1.1"
+
+# The only integration services the guest uses. The English names Get-VMIntegrationService returns.
+$IntegrationServices = "Shutdown", "Heartbeat", "Time Synchronization", "VSS", "Key-Value Pair Exchange"
 
 $VMPath = "E:\Hyper-V VMs"
 $VMRoot = [System.IO.Path]::GetFullPath((Join-Path $VMPath $StorageName))
@@ -235,6 +251,17 @@ $DataVHDPaths = @(
         1..$VMConfig.DataVHDCount | ForEach-Object { Join-Path $VHDDirectory "$StorageName-data$_.vhdx" }
     }
 )
+
+function Add-LabDataDisk([string]$Path)
+{
+    if (-not (Test-Path -LiteralPath $Path))
+    {
+        Write-Host "Creating $([int]($DataVHDSize / 1GB)) GB Dynamic data VHD..." -ForegroundColor Cyan
+        New-VHD -Path $Path -SizeBytes $DataVHDSize -Dynamic | Out-Null
+    }
+
+    Add-VMHardDiskDrive -VM (Get-LabVM) -ControllerType SCSI -Path $Path
+}
 
 # Resolves every name up front, so a failed lookup throws before anything is changed.
 function Resolve-LabInternetAllowlist
@@ -276,16 +303,6 @@ function Set-LabInternetAllowlist
         [Parameter(Mandatory)] $Allowed
     )
 
-    <#
-    .SYNOPSIS
-    Replaces a VM network adapter's port ACLs with the private ranges and the allowed endpoints.
-
-    .PARAMETER Adapter
-    The VM network adapter to set the ACLs on.
-
-    .PARAMETER Allowed
-    Endpoints from Resolve-LabInternetAllowlist, each with Address, Protocol and Port.
-    #>
     if (-not $PSCmdlet.ShouldProcess($Name, "Allow only private ranges and $($Allowed.Count) internet endpoints"))
     {
         return
@@ -351,7 +368,7 @@ function Set-LabInternetAllowlist
         {
             throw "Setting the port ACLs of '$Name' failed ($failure), and so did denying all traffic ($($_.Exception.Message)). The VM has NO reliable ACLs: do not start it. Remove it and run this again."
         }
-        throw "Setting the port ACLs of '$Name' failed ($failure). The port now denies all traffic; run this again before relying on the VM."
+        throw "Setting the port ACLs of '$Name' failed ($failure). The port now denies all traffic. If this run was creating the VM, it has been removed; otherwise run this again before relying on the VM."
     }
 }
 
@@ -366,8 +383,14 @@ function Remove-LabVM
     {
         if ($PSCmdlet.ShouldProcess($Name, "Turn off and remove VM"))
         {
-            if ($existingVm.State -ne 'Off')
+            if ($existingVm.State -eq 'Saved')
             {
+                Write-Host "Discarding the saved state of VM '$Name'..." -ForegroundColor Cyan
+                Remove-VMSavedState -VM (Get-LabVM)
+            }
+            elseif ($existingVm.State -ne 'Off')
+            {
+                # Also turns off a paused VM.
                 Write-Host "Turning off VM '$Name'..." -ForegroundColor Cyan
                 Stop-VM -VM (Get-LabVM) -TurnOff -Force -Confirm:$false
             }
@@ -391,13 +414,6 @@ function Remove-LabVM
         Write-Host "VM '$Name' does not exist; nothing to remove." -ForegroundColor Yellow
     }
 
-    $vmPathFull = [System.IO.Path]::GetFullPath($VMPath).TrimEnd('\', '/')
-
-    if ([string]::IsNullOrWhiteSpace($Name) -or -not $VMRoot.StartsWith($vmPathFull + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase))
-    {
-        throw "Refusing to delete '$VMRoot': it is not inside '$vmPathFull'."
-    }
-
     if (Test-Path -LiteralPath $VMRoot)
     {
         if ($PSCmdlet.ShouldProcess($VMRoot, "Delete VM storage (VHDs and checkpoint files)"))
@@ -418,16 +434,25 @@ function Stop-LabVMGracefully
     Write-Host "Shutting down VM '$Name' (up to 5 minutes)..." -ForegroundColor Cyan
     $stopJob = Stop-VM -VM (Get-LabVM) -Force -Confirm:$false -AsJob
     $deadline = (Get-Date).AddMinutes(5)
-    while ((Get-LabVM).State -ne 'Off' -and (Get-Date) -lt $deadline)
+    while ((Get-LabVM).State -ne 'Off' -and $stopJob.State -ne 'Failed' -and (Get-Date) -lt $deadline)
     {
         Start-Sleep -Seconds 5
     }
 
+    $stopFailure = if ($stopJob.State -eq 'Failed')
+    {
+        ($stopJob.ChildJobs.JobStateInfo.Reason.Message | Select-Object -First 1) ?? $stopJob.JobStateInfo.Reason.Message
+    }
     Stop-Job $stopJob -ErrorAction SilentlyContinue
     Remove-Job $stopJob -Force -ErrorAction SilentlyContinue
 
     if ((Get-LabVM).State -ne 'Off')
     {
+        if ($stopFailure)
+        {
+            throw "Shutting down VM '$Name' failed: $stopFailure"
+        }
+
         if (-not $TurnOffOnTimeout)
         {
             throw "VM '$Name' did not shut down within 5 minutes. It was left as is."
@@ -436,11 +461,6 @@ function Stop-LabVMGracefully
         Write-Warning "VM '$Name' did not shut down within 5 minutes. Powering it off."
         Stop-VM -VM (Get-LabVM) -TurnOff -Force -Confirm:$false
     }
-}
-
-if (($Rebuild -or $Destroy) -and -not $Ephemeral)
-{
-    throw "-Rebuild and -Destroy are refused for permanent VM '$VM'. Use -Reinstall to re-arm the installer instead."
 }
 
 if ($Destroy)
@@ -567,6 +587,11 @@ if (Test-NetworkPath $IsoPath)
     throw "-IsoPath must be on a local disk, not a network share ($IsoPath)."
 }
 
+if (-not (Split-Path -Leaf $IsoPath).StartsWith("$VM-", [System.StringComparison]::OrdinalIgnoreCase))
+{
+    throw "-IsoPath must be named '$VM-*.iso' to match -VM $VM ($IsoPath)."
+}
+
 function Test-CidrOverlap
 {
     param(
@@ -613,7 +638,13 @@ function Assert-NatAvailable
         }
     }
 
-    # Windows picks the WSL and Default Switch subnets itself, from this same private range.
+    # Once the NAT and switch exist, an address inside the range is theirs or WSL's, which
+    # Windows places there itself.
+    if ((Get-NetNat -Name $NatName -ErrorAction SilentlyContinue) -and (Get-VMSwitch -Name $SwitchName -ErrorAction SilentlyContinue))
+    {
+        return
+    }
+
     $clash = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
         Where-Object { $_.InterfaceAlias -notin $LabAdapterAliases -and (Test-CidrOverlap "$($_.IPAddress)/32" $NatPrefix) } |
         Select-Object -First 1
@@ -661,6 +692,10 @@ function Initialize-NetworkSwitch
             Write-Host "Creating Virtual Switch '$SwitchName'..." -ForegroundColor Cyan
             New-VMSwitch -Name $SwitchName -SwitchType Internal | Out-Null
         }
+    }
+    elseif ($switch.SwitchType -ne 'Internal')
+    {
+        throw "Virtual switch '$SwitchName' is $($switch.SwitchType), not Internal. Remove it and run this again; this script will not change a switch."
     }
     else
     {
@@ -818,6 +853,12 @@ if (-not $currentVm)
                 -SnapshotFileLocation $VMRoot `
                 -SmartPagingFilePath $VMRoot
 
+            foreach ($dataVhdPath in $DataVHDPaths)
+            {
+                $createdVhdPaths += $dataVhdPath
+                Add-LabDataDisk $dataVhdPath
+            }
+
             # Limited before anything else can fail, so a failure removes the VM instead of leaving it open.
             # Part of the creation already approved, so it can't be declined on its own.
             if ($VMConfig.LimitInternet)
@@ -842,6 +883,15 @@ if (-not $currentVm)
             foreach ($createdPath in $createdVhdPaths)
             {
                 Remove-Item -LiteralPath $createdPath -Force -ErrorAction SilentlyContinue
+            }
+
+            # Leaves the folder alone if anything else is in it.
+            foreach ($directory in $VHDDirectory, $VMRoot)
+            {
+                if ((Test-Path -LiteralPath $directory) -and -not (Get-ChildItem -LiteralPath $directory -Recurse -File -Force))
+                {
+                    Remove-Item -LiteralPath $directory -Recurse -Force -ErrorAction SilentlyContinue
+                }
             }
 
             throw
@@ -927,13 +977,7 @@ foreach ($dataVhdPath in $DataVHDPaths)
 
         if ($PSCmdlet.ShouldProcess($Name, "Create and attach ${DataVHDSizeGB}GB Dynamic data VHD '$dataVhdPath'"))
         {
-            if (-not (Test-Path -LiteralPath $dataVhdPath))
-            {
-                Write-Host "Creating $DataVHDSizeGB GB Dynamic data VHD..." -ForegroundColor Cyan
-                New-VHD -Path $dataVhdPath -SizeBytes $DataVHDSize -Dynamic | Out-Null
-            }
-
-            Add-VMHardDiskDrive -VM (Get-LabVM) -ControllerType SCSI -Path $dataVhdPath
+            Add-LabDataDisk $dataVhdPath
 
             if (-not ($vmIsNew -or $Rebuild -or $Reinstall))
             {
@@ -974,7 +1018,8 @@ if ($PSCmdlet.ShouldProcess($Name, "Configure VM options & disable automatic che
         -CheckpointType Standard
 }
 
-$disabledServices = Get-VMIntegrationService -VM (Get-LabVM) -ErrorAction SilentlyContinue | Where-Object { -not $_.Enabled }
+$disabledServices = Get-VMIntegrationService -VM (Get-LabVM) -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -in $IntegrationServices -and -not $_.Enabled }
 
 if ($disabledServices)
 {
@@ -988,10 +1033,10 @@ if ($disabledServices)
 }
 
 # Not decided by the checkpoint: it can be deleted, and attaching the ISO to an installed
-# VM would wipe it. A fresh VHDX or .avhdx is a few MB; an installed system is GBs.
+# VM would wipe it. A fresh VHDX is a few MB; an installed system, with its checkpoints, is GBs.
 $checkpointName = "pre-os-install"
 $systemDrive = Get-LabDiskDrive $VHDPath
-$systemDiskBlank = $systemDrive -and (Get-VHD -Path $systemDrive.Path).FileSize -lt 1GB
+$systemDiskBlank = $systemDrive -and (Get-VhdChainFileSize $systemDrive.Path) -lt 1GB
 $applyIso = $Reinstall -or $Rebuild -or $systemDiskBlank
 
 if ($applyIso)
@@ -1112,7 +1157,7 @@ if (-not $WhatIfPreference)
 {
     $problems = @(
         if (-not (Get-VMProcessor -VM (Get-LabVM)).ExposeVirtualizationExtensions) { "nested virtualization is off" }
-        Get-VMIntegrationService -VM (Get-LabVM) | Where-Object { -not $_.Enabled } | ForEach-Object { "integration service '$($_.Name)' is off" }
+        Get-VMIntegrationService -VM (Get-LabVM) | Where-Object { $_.Name -in $IntegrationServices -and -not $_.Enabled } | ForEach-Object { "integration service '$($_.Name)' is off" }
     )
 
     if ($problems)
