@@ -7,6 +7,21 @@ let
   dataDir = "/var/lib/proxy";
   certificateDir = "${dataDir}/tls";
   certificate = "${certificateDir}/certificate.pem";
+  # The web interface passes its session token and logins in the query. For the error log too,
+  # which logs the request that failed.
+  logFormat = ''
+    output stderr
+    format filter {
+      wrap json
+      request>uri query {
+        delete token
+        delete user
+        delete pass
+        delete newPass
+        delete totp
+      }
+    }
+  '';
 in
 {
   imports = [
@@ -39,6 +54,8 @@ in
         group = "proxy";
         # Without the admin API a reload can't work, so a new config restarts it.
         enableReload = false;
+        # The global log, which nixpkgs sets to errors only.
+        logFormat = "level ERROR\n" + logFormat;
         globalConfig = ''
           admin off
           servers {
@@ -47,20 +64,7 @@ in
         '';
         # One site for the wildcard, so any other name under the domain gets no reply.
         virtualHosts."*.${domain}" = {
-          # The web interface passes its session token and logins in the query.
-          logFormat = ''
-            output stderr
-            format filter {
-              wrap json
-              request>uri query {
-                delete token
-                delete user
-                delete pass
-                delete newPass
-                delete totp
-              }
-            }
-          '';
+          inherit logFormat;
           extraConfig = ''
             tls ${certificate} ${certificate} {
               protocols tls1.3
