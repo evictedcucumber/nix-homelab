@@ -151,11 +151,12 @@ other secrets are `pocket-id-encryption-key`, which encrypts its database, so lo
 the stored keys, and `pocket-id-api-key`, which the unit authenticates with and which is
 admin-equivalent. See [Secrets](secrets.md).
 
-The user has no passkey yet. After the first deploy, get a one-time login link on the host,
-open it within 15 minutes and register a passkey. Then use Sign in with SSO on Technitium:
+The user has no passkey yet. After the first deploy, and after every reinstall, which wipes
+Pocket ID's database, get a one-time login link, open it within 15 minutes and register a
+passkey. Then use Sign in with SSO on Technitium:
 
 ```bash
-sudo nixos-container run pocket-id -- pocket-id-login-link
+just passkey dcyclops
 ```
 
 The same command gives a new link if the passkey is lost. Technitium reaches
