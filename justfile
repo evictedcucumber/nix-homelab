@@ -68,6 +68,11 @@ deploy-test host: _known-hosts-dir
 reboot host: _known-hosts-dir
     address=$(scripts/deploy.sh address {{ host }}) && ssh -t $NIX_SSHOPTS -- "{{ ssh_user }}@$address" sudo systemctl reboot --when=+2s
 
+# Print a one-time Pocket ID login link for lifepod, to register a passkey after a reinstall
+[arg("host", pattern="[a-z][a-z0-9-]*")]
+passkey host: _known-hosts-dir
+    address=$(scripts/deploy.sh address {{ host }}) && ssh -t $NIX_SSHOPTS -- "{{ ssh_user }}@$address" sudo nixos-container run pocket-id -- pocket-id-login-link
+
 # Report each host's reachability, drift from the repo, failed units and certificate expiry
 status: _known-hosts-dir
     scripts/status.sh
