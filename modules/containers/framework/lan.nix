@@ -25,11 +25,14 @@ let
 
   dnat = c: p: "${match p} dnat to ${c.localAddress}";
 
+  # The second rule lets a container reach another's LAN address, which a name in the zone
+  # points to, at the container's own address. The forward chain still passes it only where
+  # that container's allowFrom permits the source.
   prerouting =
     c:
-    lib.concatMapStringsSep "\n" (
-      p: ''iifname != "lo" iifname != "ve-*" ip daddr ${c.lan.address} ip saddr ${sources} ${dnat c p}''
-    ) c.lan.ports;
+    lib.concatMapStringsSep "\n" (p: ''
+      iifname != "lo" iifname != "ve-*" ip daddr ${c.lan.address} ip saddr ${sources} ${dnat c p}
+      iifname "ve-*" ip daddr ${c.lan.address} ${dnat c p}'') c.lan.ports;
 
   # The drop keeps the host's own services, such as SSH, off this address.
   table = c: {
