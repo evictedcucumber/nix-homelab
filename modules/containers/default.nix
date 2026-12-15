@@ -2,6 +2,7 @@
 {
   imports = [
     ./certificate.nix
+    ./pocket-id
     ./proxy
     ./technitium
   ];

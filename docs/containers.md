@@ -84,6 +84,10 @@ the proxy, from a client that uses Technitium for DNS. Log in as `lifepod`, with
 settings unit logs in with the password only, so every later settings, zone and certificate
 apply would fail.
 
+The login page also has Sign in with SSO, through [Pocket ID](#pocket-id): members of its
+`technitium_admins` group become administrators, and leaving the group takes that away at
+the next sign-in. The password login above doesn't change.
+
 Settings come from `dns-server.nix`, and the `homelab.zezura.cc` zone from `records` in
 `default.nix`. A unit applies both through the API on every start, so anything added in the
 web interface is lost. To never block a domain, add it to `allowedDomains` in
@@ -117,16 +121,48 @@ staging certificates, so the host's containers trust its roots
 `modules/containers/proxy/` runs Caddy on every host, in a container named `proxy` at
 `10.233.0.3`, with no admin interface or password. It serves `*.homelab.zezura.cc` over
 HTTPS (TLS 1.3 with X25519MLKEM768 only) with the wildcard certificate and forwards
-`technitium.homelab.zezura.cc` to Technitium's web interface. Any other name is aborted
-with no reply.
+`technitium.homelab.zezura.cc` to Technitium's web interface and `id.homelab.zezura.cc` to
+[Pocket ID](#pocket-id). Any other name is aborted with no reply.
 
 To proxy another name, add a `@name host ...` matcher and a `handle` block to the site's
 `extraConfig` in `modules/containers/proxy/default.nix`. For a new name, also add a record to
 `addresses` in `modules/containers/technitium/default.nix`. Then deploy. Its only outbound
-rules are TCP 53443 to Technitium, plus DNS: allow more as in [Allowing traffic](#allowing-traffic).
+rules are TCP 53443 to Technitium and 8443 to Pocket ID, plus DNS: allow more as in [Allowing traffic](#allowing-traffic).
 
 Check the logs from the host:
 
 ```bash
 sudo nixos-container run proxy -- journalctl -u caddy -u caddy-certificate
+```
+
+## Pocket ID
+
+`modules/containers/pocket-id/` runs [Pocket ID](https://pocket-id.org), an OpenID Connect
+provider with passkey logins, in a container named `pocket-id` at `10.233.0.4`. It is at
+`https://id.homelab.zezura.cc` through the proxy, which reaches a Caddy in the container over
+TLS 1.3 with X25519MLKEM768 only. It has no address on the LAN and no outbound rules. Sign-ups
+are off, analytics and update checks are disabled.
+
+A unit creates the admin user `lifepod` (email `lifepod@homelab.zezura.cc`, a login name rather
+than a mailbox), the `technitium_admins` group with that user in it, and the Technitium client
+with `technitium-sso-client-secret` as its secret, on every start. Technitium gets the same
+secret. Creating the user also closes `/setup`, where the first visitor would become admin. The
+other secrets are `pocket-id-encryption-key`, which encrypts its database, so losing it loses
+the stored keys, and `pocket-id-api-key`, which the unit authenticates with and which is
+admin-equivalent. See [Secrets](secrets.md).
+
+The user has no passkey yet. After the first deploy, get a one-time login link on the host,
+open it within 15 minutes and register a passkey. Then use Sign in with SSO on Technitium:
+
+```bash
+sudo nixos-container run pocket-id -- pocket-id-login-link
+```
+
+The same command gives a new link if the passkey is lost. Technitium reaches
+`id.homelab.zezura.cc` through the proxy's address on the LAN, which the host forwards to the
+proxy only for the containers its `allowFrom` names, and the proxy lets it fetch only the
+sign-in configuration, keys, token and userinfo.
+
+```bash
+sudo nixos-container run pocket-id -- journalctl -u pocket-id -u pocket-id-provision -u caddy
 ```

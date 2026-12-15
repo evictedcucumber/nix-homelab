@@ -4,6 +4,7 @@
 let
   domain = config.networking.domain;
   technitium = config.containers.technitium.localAddress;
+  pocketId = config.containers.pocket-id.localAddress;
   dataDir = "/var/lib/proxy";
   certificateDir = "${dataDir}/tls";
   certificate = "${certificateDir}/certificate.pem";
@@ -13,12 +14,11 @@ let
     output stderr
     format filter {
       wrap json
-      request>uri query {
-        delete token
-        delete user
-        delete pass
-        delete newPass
-        delete totp
+      # Also the one-time login and signup tokens, which are in the path. The authorization code
+      # is in the query of the sign-in redirects.
+      request>uri multi_regexp {
+        regexp "([?&](?:token|user|pass|newPass|totp|code))=[^&]*" "$1=REDACTED"
+        regexp "^/(lc|st)/[^?]*" "/$1/REDACTED"
       }
     }
   '';
@@ -40,8 +40,13 @@ in
     ];
 
     config = {
-      # Only the web interface, which technitium.<domain> forwards to.
-      containerFirewall.extraOutputRules = "ip daddr ${technitium} tcp dport 53443 accept";
+      # Only the web interface, which technitium.<domain> forwards to, and Pocket ID.
+      containerFirewall.extraOutputRules = ''
+        ip daddr ${technitium} tcp dport 53443 accept
+        ip daddr ${pocketId} tcp dport 8443 accept
+      '';
+      # Technitium fetches id.<domain>'s sign-in configuration through here, the name resolving to this address.
+      containerFirewall.allowFrom.technitium = [ 443 ];
       networking.firewall.allowedTCPPorts = [
         80
         443
@@ -85,6 +90,19 @@ in
               defer
             }
 
+            # Technitium only fetches Pocket ID's sign-in configuration and keys, and exchanges the
+            # code, so it can't use the proxy for anything else.
+            @technitiumClient {
+              remote_ip ${technitium}
+              not {
+                host id.${domain}
+                path /.well-known/openid-configuration /.well-known/jwks.json /api/oidc/token /api/oidc/userinfo
+              }
+            }
+            handle @technitiumClient {
+              abort
+            }
+
             @technitium host technitium.${domain}
             handle @technitium {
               reverse_proxy https://${technitium}:53443 {
@@ -92,6 +110,18 @@ in
                 transport http {
                   tls_insecure_skip_verify
                   tls_curves x25519mlkem768
+                }
+              }
+            }
+
+            @pocketid host id.${domain}
+            handle @pocketid {
+              reverse_proxy https://${pocketId}:8443 {
+                # Its Caddy only has a certificate of its own CA.
+                transport http {
+                  tls_insecure_skip_verify
+                  tls_curves x25519mlkem768
+                  tls_server_name id.${domain}
                 }
               }
             }
