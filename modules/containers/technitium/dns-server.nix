@@ -17,6 +17,8 @@ let
   credential = "technitium-admin-password";
   # The password with its trailing newline stripped, readable by the service user only.
   password = "/run/technitium-dns-server/password";
+  ssoCredential = "technitium-sso-client-secret";
+  ssoSecret = "/run/technitium-dns-server/sso-secret";
   adminUser = "lifepod";
   # The zone for the host's domain. Created once, and its A records are made to match `records`.
   zone = config.networking.domain;
@@ -216,6 +218,26 @@ let
       done <<< "$wanted"
       echo "Made the ${zone} zone match its ${toString (lib.length (lib.attrNames records))} records."
 
+      # Sign-in through Pocket ID, in addition to the password, which stays the way the admin user logs in.
+      # The scopes include groups, which the defaults lack, and the map gives that group's members
+      # the Administrators group.
+      call admin/sso/set \
+        --data-urlencode ssoEnabled=true \
+        --data-urlencode ssoAuthority=https://id.${zone} \
+        --data-urlencode ssoClientId=technitium \
+        --data-urlencode ssoClientSecret@${ssoSecret} \
+        --data-urlencode 'ssoScopes=openid|profile|email|groups' \
+        --data-urlencode ssoAllowSignup=true \
+        --data-urlencode ssoAllowSignupOnlyForMappedUsers=true \
+        --data-urlencode 'ssoGroupMap=technitium_admins|Administrators'
+      echo "Applied the single sign-on settings."
+      # A change restarts the web interface a couple of seconds after the reply.
+      sleep 5
+      if ! request --fail --retry 60 --retry-delay 1 --retry-connrefused -o /dev/null https://127.0.0.1:${toString webSettings.webServiceTlsPort}/; then
+        echo "The web interface didn't come back up." >&2
+        exit 1
+      fi
+
       # A path to a file that isn't there yet would fail the call, so the first time it waits for
       # the host. After that the server reloads the file whenever it changes.
       if [ "$certificate_set" = false ]; then
@@ -291,23 +313,30 @@ in
       ProtectProc = "invisible";
       UMask = "0077";
       # The host passes it in as a system credential, which stays out of the Nix store.
-      ImportCredential = credential;
+      ImportCredential = [
+        credential
+        ssoCredential
+      ];
       # The nixpkgs command. The password is only read on the first start, and any later one
       # is set in the web interface.
       ExecStart = lib.mkForce (
         pkgs.writeShellScript "technitium-dns-server-start" ''
           set -eu
-          # Strips one trailing newline, as editors and echo add one.
-          content=$(cat "$CREDENTIALS_DIRECTORY/${credential}"; echo x)
-          content=''${content%x}
-          content=''${content%$'\n'}
-          # Without a readable password the server falls back to "admin", so stop instead.
-          if [ -z "$content" ] || [[ $content == *$'\n'* ]]; then
-            echo "The ${credential} secret must be a non-empty password on one line." >&2
-            exit 1
-          fi
           umask 077
-          printf %s "$content" > ${password}
+          # Copies a secret with its trailing newline stripped, as editors and echo add one.
+          # Without a readable password the server falls back to "admin", so stop instead.
+          strip() {
+            content=$(cat "$CREDENTIALS_DIRECTORY/$1"; echo x)
+            content=''${content%x}
+            content=''${content%$'\n'}
+            if [ -z "$content" ] || [[ $content == *$'\n'* ]]; then
+              echo "The $1 secret must be a non-empty value on one line." >&2
+              exit 1
+            fi
+            printf %s "$content" > "$2"
+          }
+          strip ${credential} ${password}
+          strip ${ssoCredential} ${ssoSecret}
           export DNS_SERVER_ADMIN_PASSWORD_FILE=${password}
           exec ${lib.getExe cfg.package} "$STATE_DIRECTORY"
         ''

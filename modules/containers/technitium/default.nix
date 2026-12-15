@@ -12,6 +12,7 @@ let
       dns = "technitium";
       proxy = "proxy";
       technitium = "proxy";
+      id = "proxy";
     }
     // {
       ${config.networking.hostName} =
@@ -39,7 +40,10 @@ in
     localAddress = "10.233.0.2";
     uid = 3000;
     inherit dataDir;
-    credentials = [ "technitium-admin-password" ];
+    credentials = [
+      "technitium-admin-password"
+      "technitium-sso-client-secret"
+    ];
     lan.hostNumber = 100;
     lan.ports = [
       {
@@ -68,6 +72,11 @@ in
 
       # Only the proxy, which forwards technitium.<domain> to the web interface.
       containerFirewall.allowFrom.proxy = [ 53443 ];
+
+      # Pocket ID's sign-in configuration, from id.<domain>, which the zone points to the proxy's address.
+      containerFirewall.extraOutputRules = lib.optionalString (
+        config.containers.proxy.lan.address != null
+      ) "ip daddr ${config.containers.proxy.lan.address} tcp dport 443 accept";
     };
   };
 
