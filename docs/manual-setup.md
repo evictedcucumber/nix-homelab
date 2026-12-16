@@ -25,7 +25,7 @@ See [Machines](hosts.md#machines).
 | Control-node SSH key         | `~/.ssh/nix-homelab-control-node.key`                      | Password manager, passphrase set     |
 | Main deploy signing key      | `~/.config/nix-homelab/signing.key`                        | Password manager                     |
 | Backup deploy signing key    | Not on the control node                                    | Password manager only, never on disk |
-| Login and service passwords  | `secrets/<host>.yaml` (encrypted)                          | In git, and the passwords in the password manager |
+| Login and service passwords  | `secrets/<host>.yaml` (encrypted)                          | In git, and the [passwords you sign in with](secrets.md#what-to-keep-outside-the-repo) in the password manager |
 
 Once the keys exist, run `just harden-keys`: `just deploy` refuses a signing key that
 others can read.

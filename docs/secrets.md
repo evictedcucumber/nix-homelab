@@ -24,6 +24,25 @@ After a reinstall the new host has no age key, so its login passwords and its Te
 container wait until [you push the key](manual-setup.md#push-the-key-and-deploy). After a
 compromise, [rotate the key and the values](manual-setup.md#after-a-compromise).
 
+## What to keep outside the repo
+
+Every key in `secrets/<host>.yaml`, and whether you need its value anywhere but that file.
+The keys that unlock the file itself are in [Back these up](manual-setup.md#back-these-up).
+
+| Key | What it is | Keep a copy? | Changing it |
+| --- | --- | --- | --- |
+| `login-password-captain`, `login-password-riley` | Hashes of the login passwords | Yes: the passwords, in your password manager. The file only has the hashes | Any time: new hash, deploy |
+| `technitium-admin-password` | Technitium's `lifepod` login | Yes, in your password manager: you sign in with it | Not through sops: Technitium reads it only on its first start, so change it in Technitium and then here |
+| `cloudflare-dns-api-token` | Lets the host answer Let's Encrypt's DNS challenge | No, Cloudflare can roll a new one | Any time: roll it, change it, deploy |
+| `pocket-id-encryption-key` | Encrypts Pocket ID's stored data | No, the file is enough | Never on a running Pocket ID: its stored data becomes unreadable |
+| `pocket-id-api-key` | Lets the host set up Pocket ID's users and clients | No | Any time: change it, deploy |
+| `technitium-sso-client-secret`, `grafana-sso-client-secret` | Each app's proof to Pocket ID that it's the registered client | No, both sides get it from this file | Any time: change it, deploy |
+| `grafana-secret-key` | Encrypts the secrets Grafana stores | No, the file is enough | Never: Grafana can't decrypt what it stored with the old one |
+
+You don't need to remember any of the "No" values, only to keep the file and the admin age
+key: losing the age key is what loses them. A reinstall wipes the hosts' data, so a "Never"
+key can take a new value then.
+
 ## Pocket ID
 
 The keys are `pocket-id-encryption-key`, `pocket-id-api-key`, `technitium-sso-client-secret` and
