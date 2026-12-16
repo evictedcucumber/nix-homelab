@@ -1,6 +1,7 @@
 # What every managed host gets. The Hyper-V, installer and per-container modules stay out.
 {
   imports = [
+    ./cadvisor.nix
     ./common.nix
     ./dns.nix
     ./firewall.nix
