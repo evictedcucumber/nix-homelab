@@ -6,8 +6,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 user=${DEPLOY_USER:-captain}
-names=(technitium-admin-password cloudflare-dns-api-token pocket-id-encryption-key pocket-id-api-key technitium-sso-client-secret grafana-sso-client-secret grafana-secret-key)
-# The secrets nobody types in, which generate can fill with random values.
+prompted_names=(technitium-admin-password cloudflare-dns-api-token)
+# The secrets nobody types in, which init and generate fill with random values.
 random_names=(pocket-id-encryption-key pocket-id-api-key technitium-sso-client-secret grafana-sso-client-secret grafana-secret-key)
 fetched=
 host_keys=${NIX_HOMELAB_HOST_KEYS:-$HOME/.config/nix-homelab/hosts}
@@ -17,7 +17,7 @@ remote_key=/var/lib/sops-nix/key.txt
 usage() {
     cat << EOF
 usage: $0 <command> <host> [...]
-  init <host>                  create secrets/<host>.yaml from prompted secrets
+  init <host>                  create secrets/<host>.yaml from prompted and random secrets
   keygen <host>                create the host's age key and set it in .sops.yaml
   set-password <host> <user>   store a login password hash in secrets/<host>.yaml
   generate <host>              add a random value for each missing random secret
@@ -83,6 +83,13 @@ prompt_login_hash() {
     fi
     answer=$(printf %s "$answer" | mkpasswd --method=yescrypt --stdin)
     [[ $answer == \$y\$* ]] || die "could not hash the password"
+}
+
+# Sets answer to 64 random hex characters.
+random_answer() {
+    need openssl
+    answer=$(openssl rand -hex 32)
+    [[ $answer =~ ^[0-9a-f]{64}$ ]] || die "could not generate a random value"
 }
 
 # Prints a YAML entry with a single-quoted string, where a ' is written as ''.
@@ -159,8 +166,12 @@ case "$action" in
         read_login_users
         # The plaintext only exists in variables, and as a pipe into sops.
         yaml=
-        for name in "${names[@]}"; do
+        for name in "${prompted_names[@]}"; do
             prompt_twice "$name"
+            yaml+=$(yaml_entry "$name" "$answer")$'\n'
+        done
+        for name in "${random_names[@]}"; do
+            random_answer
             yaml+=$(yaml_entry "$name" "$answer")$'\n'
         done
         for login in "${login_users[@]}"; do
@@ -194,7 +205,6 @@ case "$action" in
         ;;
     generate)
         [ $# -eq 2 ] || usage_error
-        need openssl
         need sops
         [ -f "$file" ] || die "no $file: run 'just secrets-init $host'"
         # A key that exists is never replaced: some of them can't change on a running host.
@@ -204,10 +214,9 @@ case "$action" in
                 echo "Kept $name: it is already set."
                 continue
             fi
-            value=$(openssl rand -hex 32)
-            [[ $value =~ ^[0-9a-f]{64}$ ]] || die "could not generate a value for $name"
+            random_answer
             # The value goes to sops through a pipe, so it never reaches the disk or a command line.
-            sops set --value-file "$file" "[\"$name\"]" <(printf '"%s"' "$value")
+            sops set --value-file "$file" "[\"$name\"]" <(printf '"%s"' "$answer")
             echo "Added $name."
             added=$((added + 1))
         done
