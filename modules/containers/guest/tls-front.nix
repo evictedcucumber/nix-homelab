@@ -37,7 +37,7 @@ in
 
     dataDir = lib.mkOption {
       type = lib.types.path;
-      description = "Caddy's state directory, created for its user.";
+      description = "Caddy's state directory, which the host creates (containers.<name>.dataSubdirs).";
     };
 
     trustedProxy = lib.mkOption {
@@ -88,7 +88,6 @@ in
       '';
     };
 
-    systemd.tmpfiles.rules = [ "d ${cfg.dataDir} 0700 ${cfg.user} ${cfg.user} -" ];
     systemd.services.caddy = {
       # The module only sets the home of the user it creates, which isn't this one.
       environment = {

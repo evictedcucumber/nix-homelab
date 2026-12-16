@@ -22,6 +22,7 @@ in
     localAddress = address;
     uid = 3004;
     inherit dataDir;
+    dataSubdirs = [ "caddy" ];
     credentials = [
       "grafana-sso-client-secret"
       "grafana-secret-key"

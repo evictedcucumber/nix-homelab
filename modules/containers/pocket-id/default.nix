@@ -19,6 +19,10 @@ in
     localAddress = address;
     uid = 3002;
     inherit dataDir;
+    dataSubdirs = [
+      "data"
+      "caddy"
+    ];
     credentials = [
       "pocket-id-encryption-key"
       "pocket-id-api-key"

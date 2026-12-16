@@ -27,6 +27,13 @@ in
               example = "/var/lib/web";
               description = "Absolute path in the container that the host keeps at ${hostDir "<name>"}.";
             };
+
+            dataSubdirs = lib.mkOption {
+              type = lib.types.listOf (lib.types.strMatching "[A-Za-z0-9_-][A-Za-z0-9_.-]*");
+              default = [ ];
+              example = [ "cache" ];
+              description = "Directories in dataDir that the host creates for UID 1000 before the container starts. The container's root can't create them, as owneridmap maps no other ID.";
+            };
           };
 
           config = {
@@ -47,6 +54,11 @@ in
   };
 
   config = lib.mkIf (containers != { }) {
+    assertions = lib.mapAttrsToList (name: c: {
+      assertion = c.dataSubdirs == [ ] || c.dataDir != null;
+      message = "containers.${name}.dataSubdirs needs containers.${name}.dataDir.";
+    }) containers;
+
     users.users = lib.mapAttrs (name: c: {
       isSystemUser = true;
       inherit (c) uid;
@@ -74,7 +86,17 @@ in
             [ "$(realpath -m -- ${data})" = ${data} ] || { echo "Symlink in the container's data path." >&2; exit 1; }
             mkdir -p ${lib.escapeShellArg "${root}${dirOf c.dataDir}"}
             install -d -o 1000 -g 1000 -m 0700 ${data}
-          '';
+          ''
+          + lib.concatMapStrings (
+            dir:
+            let
+              path = lib.escapeShellArg "${hostDir name}/${dir}";
+            in
+            ''
+              [ "$(realpath -m -- ${path})" = ${path} ] || { echo "Symlink in the container's data path." >&2; exit 1; }
+              install -d -o ${toString c.uid} -g ${toString c.uid} -m 0700 -- ${path}
+            ''
+          ) c.dataSubdirs;
       }
     ) withData;
   };

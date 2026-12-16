@@ -4,7 +4,7 @@
 [NixOS containers](https://nixos.org/manual/nixos/stable/#ch-containers). Nothing changes
 on a host until a container is listed in `modules/containers/default.nix`. Each one lives
 in its own `modules/containers/<name>/` and imports `../framework`. The framework's options
-(`lan`, `uid`, `dataDir`, `credentials`, `containerDns`) are described in the
+(`lan`, `uid`, `dataDir`, `dataSubdirs`, `credentials`, `containerDns`) are described in the
 option descriptions in `modules/containers/framework/*.nix`.
 
 ## Adding a container

@@ -20,6 +20,7 @@ in
     localAddress = address;
     uid = 3003;
     inherit dataDir;
+    dataSubdirs = [ "caddy" ];
 
     config = {
       # Only Grafana, which queries it.
