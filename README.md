@@ -8,6 +8,16 @@ NixOS homelab managed with a Nix flake, and deployed over SSH from the control n
 - Post-quantum SSH, age and TLS wherever the software allows
 - Containerised Technitium DNS, Caddy proxy with Let's Encrypt certificates, and Prometheus and Grafana monitoring
 
+## Services
+
+On the LAN, with the host's Technitium as your DNS server:
+
+- Technitium dashboard: <https://technitium.homelab.zezura.cc>
+- Technitium DNS over HTTPS: <https://dns.homelab.zezura.cc/dns-query> (DNS over TLS on
+  `dns.homelab.zezura.cc:853`)
+- Grafana: <https://grafana.homelab.zezura.cc>
+- Pocket ID: <https://id.homelab.zezura.cc>
+
 ## Install
 
 On a new machine, follow [`docs/manual-setup.md`](docs/manual-setup.md): passwords, keys,
