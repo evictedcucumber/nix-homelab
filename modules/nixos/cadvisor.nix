@@ -26,8 +26,9 @@ let
       }
     }
 
-    # Clients must send this name, as there is no certificate for the bare address.
-    https://${cfg.tlsServerName}:${toString cfg.tlsPort} {
+    # Clients must send this name as the server name. The bare address matches the Host
+    # that Prometheus sends, as it scrapes by address.
+    https://${cfg.tlsServerName}:${toString cfg.tlsPort}, https://${hostAddress}:${toString cfg.tlsPort} {
       bind fd/3
       tls internal {
         protocols tls1.3
