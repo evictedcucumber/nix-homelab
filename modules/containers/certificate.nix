@@ -1,6 +1,5 @@
-# The certificates the containers serve TLS with: a wildcard for the host's domain, and one for
-# dns.<domain> alone, so the DNS server never holds the key to the other names. Each container
-# gets its own through certificate-handoff.nix.
+# The certificate the containers serve TLS with: one wildcard for the host's domain. Each
+# container gets a copy through certificate-handoff.nix.
 {
   config,
   lib,
@@ -79,10 +78,7 @@ in
         dnsResolver = "127.0.0.1:5300";
         server = lib.mkIf staging "https://acme-staging-v02.api.letsencrypt.org/directory";
       };
-      certs = {
-        ${domain}.domain = "*.${domain}";
-        "dns.${domain}" = { };
-      };
+      certs.${domain}.domain = "*.${domain}";
     };
 
     # Cloudflare's API and Let's Encrypt are public addresses, so nothing else is reachable.

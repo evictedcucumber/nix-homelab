@@ -101,14 +101,13 @@ sudo nixos-container run technitium -- journalctl -u technitium-dns-server -u te
 
 ### Certificate
 
-`modules/containers/certificate.nix` gets two Let's Encrypt certificates on the host with
-Cloudflare's DNS challenge (the token is the `cloudflare-dns-api-token`
-[secret](secrets.md)): a wildcard for `*.homelab.zezura.cc`, for the proxy, and one for
-`dns.homelab.zezura.cc`, for Technitium. A unit per container hands its certificate over
-at boot and after each renewal. Check on the host:
+`modules/containers/certificate.nix` gets one Let's Encrypt wildcard certificate for
+`*.homelab.zezura.cc` on the host with Cloudflare's DNS challenge (the token is the
+`cloudflare-dns-api-token` [secret](secrets.md)). The proxy and Technitium both serve it, and a
+unit per container hands it over at boot and after each renewal. Check on the host:
 
 ```bash
-sudo systemctl status acme-order-renew-homelab.zezura.cc acme-order-renew-dns.homelab.zezura.cc technitium-certificate proxy-certificate
+sudo systemctl status acme-order-renew-homelab.zezura.cc technitium-certificate proxy-certificate
 ```
 
 A host that is reinstalled often sets `certificate.staging = true`, as `dcyclops` does,
