@@ -120,6 +120,8 @@ in
             @pocketid host id.${domain}
             handle @pocketid {
               reverse_proxy https://${pocketId}:8443 {
+                # Caddy sends an HTTPS upstream its own address as the Host by default.
+                header_up Host {host}
                 # Its Caddy only has a certificate of its own CA.
                 transport http {
                   tls_insecure_skip_verify
@@ -132,6 +134,8 @@ in
             @grafana host grafana.${domain}
             handle @grafana {
               reverse_proxy https://${grafana}:8443 {
+                # Caddy sends an HTTPS upstream its own address as the Host by default.
+                header_up Host {host}
                 # Its Caddy only has a certificate of its own CA.
                 transport http {
                   tls_insecure_skip_verify

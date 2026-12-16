@@ -76,16 +76,20 @@ in
           ${lib.optionalString (cfg.trustedProxy != null) "trusted_proxies static ${cfg.trustedProxy}/32"}
         }
       '';
-      virtualHosts."https://${cfg.serverName}:${toString cfg.port}".extraConfig = ''
-        bind ${cfg.bindAddress}
-        tls internal {
-          protocols tls1.3
-          curves x25519mlkem768
-        }
+      virtualHosts."https://${cfg.serverName}:${toString cfg.port}" = {
+        # For clients that connect by address, such as Grafana to Prometheus.
+        serverAliases = [ "https://${cfg.bindAddress}:${toString cfg.port}" ];
+        extraConfig = ''
+          bind ${cfg.bindAddress}
+          tls internal {
+            protocols tls1.3
+            curves x25519mlkem768
+          }
 
-        ${cfg.extraSiteConfig}
-        reverse_proxy ${cfg.upstream}
-      '';
+          ${cfg.extraSiteConfig}
+          reverse_proxy ${cfg.upstream}
+        '';
+      };
     };
 
     systemd.services.caddy = {
