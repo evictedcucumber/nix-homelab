@@ -47,16 +47,16 @@ key can take a new value then.
 
 The keys are `pocket-id-encryption-key`, `pocket-id-api-key`, `technitium-sso-client-secret` and
 `grafana-sso-client-secret`: each a random string of at least 16 printable characters on one
-line, such as 32 from your password manager. A host that already has a `secrets/<host>.yaml`
-needs them added with `sops secrets/<host>.yaml` before the deploy, or the build fails. Changing
+line. A host that already has a `secrets/<host>.yaml` needs any missing ones added before the
+deploy, or the build fails: `just secrets-generate <host>` adds a random value for each. Changing
 the encryption key of a running Pocket ID breaks its stored data, so set it once.
 
 ## Grafana
 
-The key `grafana-secret-key` is a random string on one line, such as 32 or more printable
-characters from your password manager. It encrypts the secrets Grafana stores, and Grafana has no way to rotate it, so set it
+The key `grafana-secret-key` is a random string of at least 32 printable characters on one
+line. It encrypts the secrets Grafana stores, and Grafana has no way to rotate it, so set it
 once. `grafana-sso-client-secret` is under [Pocket ID](#pocket-id). A host that already has a
-`secrets/<host>.yaml` needs both added with `sops secrets/<host>.yaml` before the deploy.
+`secrets/<host>.yaml` needs both added before the deploy: `just secrets-generate <host>` adds them.
 
 ## Cloudflare API token
 

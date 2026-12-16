@@ -7,6 +7,8 @@ cd "$(dirname "$0")/.."
 
 user=${DEPLOY_USER:-captain}
 names=(technitium-admin-password cloudflare-dns-api-token pocket-id-encryption-key pocket-id-api-key technitium-sso-client-secret grafana-sso-client-secret grafana-secret-key)
+# The secrets nobody types in, which generate can fill with random values.
+random_names=(pocket-id-encryption-key pocket-id-api-key technitium-sso-client-secret grafana-sso-client-secret grafana-secret-key)
 fetched=
 host_keys=${NIX_HOMELAB_HOST_KEYS:-$HOME/.config/nix-homelab/hosts}
 admin_identity=${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}
@@ -18,6 +20,7 @@ usage: $0 <command> <host> [...]
   init <host>                  create secrets/<host>.yaml from prompted secrets
   keygen <host>                create the host's age key and set it in .sops.yaml
   set-password <host> <user>   store a login password hash in secrets/<host>.yaml
+  generate <host>              add a random value for each missing random secret
   push <host> <target>         pin the host's SSH key, then install its age key
   check <host> [<target>]      verify the secrets file, and the target's pin and key
 EOF
@@ -188,6 +191,27 @@ case "$action" in
         # The hash goes to sops through a pipe, so it never reaches the disk or a command line.
         sops set --value-file "$file" "[\"login-password-$login\"]" <(printf '"%s"' "$answer")
         echo "Set $login's password in $file. It takes effect at the next 'just secrets-push $host', or deploy for a host that has its key."
+        ;;
+    generate)
+        [ $# -eq 2 ] || usage_error
+        need openssl
+        need sops
+        [ -f "$file" ] || die "no $file: run 'just secrets-init $host'"
+        # A key that exists is never replaced: some of them can't change on a running host.
+        added=0
+        for name in "${random_names[@]}"; do
+            if grep -q "^$name:" "$file"; then
+                echo "Kept $name: it is already set."
+                continue
+            fi
+            value=$(openssl rand -hex 32)
+            [[ $value =~ ^[0-9a-f]{64}$ ]] || die "could not generate a value for $name"
+            # The value goes to sops through a pipe, so it never reaches the disk or a command line.
+            sops set --value-file "$file" "[\"$name\"]" <(printf '"%s"' "$value")
+            echo "Added $name."
+            added=$((added + 1))
+        done
+        [ "$added" -eq 0 ] || echo "Commit $file and deploy $host."
         ;;
     keygen)
         [ $# -eq 2 ] || usage_error

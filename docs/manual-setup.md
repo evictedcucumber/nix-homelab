@@ -150,11 +150,18 @@ Store that offline, swap `keys/nix-homelab-signing-backup.pub` for its public ha
 If `secrets/<host>.yaml` is missing, create it, encrypted for the admin key, and for the
 host's key too if `just secrets-keygen <host>` already ran. It asks
 twice for the Technitium admin password, the Cloudflare API token, the five Pocket ID and Grafana secrets and the `captain` and
-`riley` login passwords. Generate them in your password manager and keep them there.
-`secrets/dcyclops.yaml` already exists.
+`riley` login passwords. Generate them in your password manager, and keep the passwords you sign
+in with there. `secrets/dcyclops.yaml` already exists.
 
 ```bash
 just secrets-init <host>
+```
+
+When a new service adds a random secret, add a value for each one the file lacks, then commit
+and deploy. It never replaces a value that's set:
+
+```bash
+just secrets-generate <host>
 ```
 
 To add or change a login password later, then commit and deploy:

@@ -163,6 +163,11 @@ secrets-push host: _known-hosts-dir
 set-password host user:
     scripts/secrets.sh set-password {{ host }} {{ user }}
 
+# Add a random value for each Pocket ID and Grafana secret missing from secrets/<host>.yaml; existing ones are kept
+[arg("host", pattern="[a-z][a-z0-9-]*")]
+secrets-generate host:
+    scripts/secrets.sh generate {{ host }}
+
 # Delete local build result links
 clean:
     rm -f result result-*
