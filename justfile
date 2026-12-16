@@ -77,6 +77,10 @@ passkey host: _known-hosts-dir
 status: _known-hosts-dir
     scripts/status.sh
 
+# Wait until a host and its containers finish starting, then show any failed units
+wait host timeout="300": _known-hosts-dir
+    scripts/wait.sh "$1" "$2"
+
 # Build a VM's unattended-install ISO into out (default Windows Downloads), checking its secrets unless dev
 [arg("host", pattern="[a-z][a-z0-9-]*")]
 iso host out=iso_dir:

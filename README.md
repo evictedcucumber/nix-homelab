@@ -46,7 +46,7 @@ Deploy changes to a VM first:
 just deploy dcyclops
 ```
 
-Run `just check` before you commit, and `just status` to see whether the hosts match the repo.
+Run `just check` before you commit, `just status` to see whether the hosts match the repo, and `just wait <host>` after a deploy or reboot to see that every service started.
 
 ## Documentation
 
