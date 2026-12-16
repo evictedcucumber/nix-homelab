@@ -1,7 +1,12 @@
 # Grafana in a container, for the dashboards over the metrics in Prometheus. The proxy forwards
 # grafana.<domain> to a Caddy in the same container, which serves it over TLS. Grafana itself
 # listens on loopback. Sign-in is only through Pocket ID: there is no local admin, so no password.
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 let
   domain = config.networking.domain;
   proxy = config.containers.proxy.localAddress;
@@ -42,6 +47,8 @@ in
 
       services.grafana = {
         enable = true;
+        # Grafana 13 doesn't bundle it, and it can't download plugins.
+        declarativePlugins = [ pkgs.grafanaPlugins.prometheus ];
         settings = {
           server = {
             http_addr = "127.0.0.1";
