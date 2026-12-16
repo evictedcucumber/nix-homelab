@@ -3,6 +3,7 @@
 {
   imports = [
     ./firewall.nix
+    ./tls-front.nix
     ../../nixos/log-retention.nix
     ../../nixos/minimal.nix
   ];

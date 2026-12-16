@@ -10,7 +10,6 @@ let
   port = 9443;
   # The framework names the container's user after the container, and the module's is the same.
   user = "prometheus";
-  caddyDir = "${dataDir}/caddy";
   # The host's cAdvisor front, which only accepts this name.
   cadvisor = config.services.cadvisor;
 in
@@ -58,72 +57,15 @@ in
       users.users.${user}.uid = lib.mkForce 1000;
       users.groups.${user}.gid = lib.mkForce 1000;
 
-      services.caddy = {
+      tlsFront = {
         enable = true;
-        inherit user;
-        group = user;
-        dataDir = caddyDir;
-        enableReload = false;
-        globalConfig = ''
-          admin off
-          # No port 80 here, and nothing to trust: Grafana checks no certificate either.
-          auto_https disable_redirects
-          skip_install_trust
-          # For a client that sends no server name, as Grafana's datasource may not.
-          default_sni prometheus.${domain}
-          servers {
-            protocols h1 h2
-          }
-        '';
-        # A certificate of its own CA, for the name Grafana connects with.
-        virtualHosts."https://prometheus.${domain}:${toString port}".extraConfig = ''
-          bind ${address}
-          tls internal {
-            protocols tls1.3
-            curves x25519mlkem768
-          }
-
-          reverse_proxy 127.0.0.1:9090
-        '';
-      };
-
-      systemd.tmpfiles.rules = [ "d ${caddyDir} 0700 ${user} ${user} -" ];
-      systemd.services.caddy = {
-        # The module only sets the home of the user it creates, which isn't this one.
-        environment = {
-          XDG_DATA_HOME = caddyDir;
-          XDG_CONFIG_HOME = caddyDir;
-        };
-        serviceConfig = {
-          # The port is above 1024, so it needs none. The package's unit grants some.
-          AmbientCapabilities = lib.mkForce [ "" ];
-          CapabilityBoundingSet = lib.mkForce "";
-          NoExecPaths = "/";
-          ExecPaths = "/nix/store";
-          UMask = "0077";
-          ProtectSystem = "strict";
-          ProtectProc = "invisible";
-          ProcSubset = "pid";
-          RestrictAddressFamilies = "AF_INET AF_INET6 AF_UNIX AF_NETLINK";
-          SystemCallArchitectures = "native";
-          SystemCallFilter = [
-            "@system-service"
-            "~@privileged @resources"
-          ];
-          SystemCallErrorNumber = "EPERM";
-          MemoryDenyWriteExecute = true;
-          LockPersonality = true;
-          RestrictNamespaces = true;
-          RestrictRealtime = true;
-          RestrictSUIDSGID = true;
-          RemoveIPC = true;
-          ProtectClock = true;
-          ProtectHostname = true;
-          ProtectKernelLogs = true;
-          ProtectKernelModules = true;
-          ProtectKernelTunables = true;
-          ProtectControlGroups = true;
-        };
+        serverName = "prometheus.${domain}";
+        inherit port user;
+        bindAddress = address;
+        upstream = "127.0.0.1:9090";
+        dataDir = "${dataDir}/caddy";
+        # In case Grafana's datasource connects without sending its serverName.
+        defaultSni = "prometheus.${domain}";
       };
     };
   };

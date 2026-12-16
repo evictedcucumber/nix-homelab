@@ -1,7 +1,7 @@
 # Pocket ID, the OpenID Connect provider for the web interfaces, in a container. The proxy
 # forwards id.<domain> to a Caddy in the same container, which serves it over TLS. Pocket ID
 # itself listens on loopback, and nothing leaves the container.
-{ config, lib, ... }:
+{ config, ... }:
 let
   domain = config.networking.domain;
   proxy = config.containers.proxy.localAddress;
@@ -11,7 +11,6 @@ let
   # The framework names the container's user after the container, and the module's default
   # user is the same.
   user = "pocket-id";
-  caddyDir = "${dataDir}/caddy";
 in
 {
   imports = [ ../framework ];
@@ -58,79 +57,22 @@ in
         };
       };
 
-      services.caddy = {
+      tlsFront = {
         enable = true;
-        inherit user;
-        group = user;
-        dataDir = caddyDir;
-        enableReload = false;
-        globalConfig = ''
-          admin off
-          # No port 80 here, and nothing to trust: the proxy checks no certificate either.
-          auto_https disable_redirects
-          skip_install_trust
-          servers {
-            protocols h1 h2
-            # So Pocket ID sees the client's address, which the proxy puts in X-Forwarded-For.
-            trusted_proxies static ${proxy}/32
-          }
-        '';
-        # A certificate of its own CA, for the name the proxy connects with.
-        virtualHosts."https://id.${domain}:${toString port}".extraConfig = ''
-          bind ${address}
-          tls internal {
-            protocols tls1.3
-            curves x25519mlkem768
-          }
-
-          # The static API key is admin-equivalent and only the provisioning unit, which connects
-          # to Pocket ID directly, may use it.
+        serverName = "id.${domain}";
+        inherit port user;
+        bindAddress = address;
+        upstream = "127.0.0.1:1411";
+        dataDir = "${dataDir}/caddy";
+        trustedProxy = proxy;
+        # The static API key is admin-equivalent and only the provisioning unit, which connects
+        # to Pocket ID directly, may use it.
+        extraSiteConfig = ''
           @apiKey header X-API-Key *
           handle @apiKey {
             abort
           }
-
-          reverse_proxy 127.0.0.1:1411
         '';
-      };
-
-      systemd.tmpfiles.rules = [ "d ${caddyDir} 0700 ${user} ${user} -" ];
-      systemd.services.caddy = {
-        # The module only sets the home of the user it creates, which isn't this one.
-        environment = {
-          XDG_DATA_HOME = caddyDir;
-          XDG_CONFIG_HOME = caddyDir;
-        };
-        serviceConfig = {
-          # The port is above 1024, so it needs none. The package's unit grants some.
-          AmbientCapabilities = lib.mkForce [ "" ];
-          CapabilityBoundingSet = lib.mkForce "";
-          NoExecPaths = "/";
-          ExecPaths = "/nix/store";
-          UMask = "0077";
-          ProtectSystem = "strict";
-          ProtectProc = "invisible";
-          ProcSubset = "pid";
-          RestrictAddressFamilies = "AF_INET AF_INET6 AF_UNIX AF_NETLINK";
-          SystemCallArchitectures = "native";
-          SystemCallFilter = [
-            "@system-service"
-            "~@privileged @resources"
-          ];
-          SystemCallErrorNumber = "EPERM";
-          MemoryDenyWriteExecute = true;
-          LockPersonality = true;
-          RestrictNamespaces = true;
-          RestrictRealtime = true;
-          RestrictSUIDSGID = true;
-          RemoveIPC = true;
-          ProtectClock = true;
-          ProtectHostname = true;
-          ProtectKernelLogs = true;
-          ProtectKernelModules = true;
-          ProtectKernelTunables = true;
-          ProtectControlGroups = true;
-        };
       };
     };
   };
