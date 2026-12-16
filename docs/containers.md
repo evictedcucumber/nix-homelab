@@ -153,7 +153,7 @@ the stored keys, and `pocket-id-api-key`, which the unit authenticates with and 
 admin-equivalent. See [Secrets](secrets.md).
 
 The user has no passkey yet. After the first deploy, and after every reinstall, which wipes
-Pocket ID's database, get a one-time login link, open it within 15 minutes and register a
+Pocket ID's database, get a one-time login link, open it within 30 minutes and register a
 passkey. Then use Sign in with SSO on Technitium, or open Grafana:
 
 ```bash

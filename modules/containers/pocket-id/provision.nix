@@ -157,8 +157,10 @@ let
       }
       user=$(call GET 'users?search=${adminUser}&pagination[limit]=100' | jq -r '.data[] | select(.username == "${adminUser}") | .id')
       [ -n "$user" ] || { echo "The ${adminUser} user doesn't exist yet: Pocket ID is still starting." >&2; exit 1; }
-      token=$(call POST users/"$user"/one-time-access-token --data '{}' | jq -r .token)
-      echo "Open this within 15 minutes, once, to register a passkey for ${adminUser}:"
+      # Up to 15 minutes gets a 6-character code, which the login page won't submit unless
+      # unauthenticated email login is on.
+      token=$(call POST users/"$user"/one-time-access-token --data '{"ttl":"30m"}' | jq -r .token)
+      echo "Open this within 30 minutes, once, to register a passkey for ${adminUser}:"
       echo "https://id.${domain}/lc/$token"
     '';
   };
