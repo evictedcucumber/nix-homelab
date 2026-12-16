@@ -193,10 +193,10 @@ of the `grafana_admins` group are Grafana admins. There is no local login and no
 analytics, update checks and gravatar are off. Its outbound rules are TCP 9443 to Prometheus and
 443 to the proxy's LAN address, for Pocket ID.
 
-The Prometheus data source and the Host and containers dashboard are provisioned from Nix, so
-changes in the web interface are lost: edit `modules/containers/grafana/dashboards/` instead.
-The dashboard shows the host's CPU and memory, each container's CPU, memory, network, disk IO
-and uptime, and whether the scrapes work. The secrets are
+The Prometheus data source and the dashboards are provisioned from Nix, so changes in the web
+interface are lost: edit `modules/containers/grafana/dashboards.nix` instead. There is a Host
+dashboard, which also shows whether the scrapes work, and one per container, each with its
+uptime, CPU, memory, network and disk IO. The secrets are
 `grafana-sso-client-secret` and `grafana-secret-key`, which encrypts what Grafana stores, so
 losing it loses the stored secrets. See [Secrets](secrets.md).
 

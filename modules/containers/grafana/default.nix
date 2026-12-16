@@ -124,7 +124,19 @@ in
             {
               name = "homelab";
               disableDeletion = true;
-              options.path = ./dashboards;
+              options.path = pkgs.linkFarm "grafana-dashboards" (
+                lib.mapAttrsToList
+                  (name: dashboard: {
+                    name = "${name}.json";
+                    path = pkgs.writeText "${name}.json" (builtins.toJSON dashboard);
+                  })
+                  (
+                    import ./dashboards.nix {
+                      inherit lib;
+                      containers = lib.attrNames config.containers;
+                    }
+                  )
+              );
             }
           ];
         };
