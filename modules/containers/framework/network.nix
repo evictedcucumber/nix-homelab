@@ -116,6 +116,16 @@ let
     ''iifname "ve-${a.src}" oifname "ve-${a.dst}" ip daddr ${a.address} tcp dport ${toString a.port} accept'';
   replyRule =
     a: ''iifname "ve-${a.dst}" oifname "ve-${a.src}" ct state { established, related } accept'';
+
+  # Each container's hostPorts, for the host's input chain and firewall.
+  hostPortContainers = lib.filterAttrs (_: ports: ports != [ ]) (
+    lib.mapAttrs (_: c: c.config.containerFirewall.hostPorts) config.containers
+  );
+  hostPortRule =
+    name: ports:
+    ''iifname "ve-${name}" ip daddr ${hostAddress} tcp dport { ${
+      lib.concatMapStringsSep ", " toString ports
+    } } accept'';
 in
 {
   options.containerDns = lib.mkOption {
@@ -145,6 +155,8 @@ in
 
             config = {
               imports = [ ../guest/base.nix ];
+
+              containerFirewall.hostAddress = hostAddress;
 
               networking = {
                 # With the hostName NixOS sets from the attribute name, this makes <service>.<domain>.
@@ -195,6 +207,11 @@ in
     ++ lib.concatLists (lib.mapAttrsToList containerAssertions config.containers)
     ++ lib.concatLists (lib.mapAttrsToList validationAssertions config.containers);
 
+    # The guard only lets these through: the firewall below still has to accept them.
+    networking.firewall.interfaces = lib.mapAttrs' (
+      name: ports: lib.nameValuePair "ve-${name}" { allowedTCPPorts = ports; }
+    ) hostPortContainers;
+
     boot.kernel.sysctl."net.ipv4.conf.all.forwarding" = 1;
 
     # Container files keep their in-container UIDs on disk, which can match host users.
@@ -227,6 +244,7 @@ in
 
           # Runs before the firewall, which accepts SSH on every interface.
           iifname "ve-*" meta nfproto ipv6 drop
+          ${lib.concatStringsSep "\n" (lib.mapAttrsToList hostPortRule hostPortContainers)}
           iifname "ve-*" ct state != { established, related } drop
         }
 

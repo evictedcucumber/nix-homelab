@@ -9,6 +9,7 @@ let
       "tcp dport 853"
     else
       "meta l4proto { tcp, udp } th dport 53";
+  hostPortRule = lib.concatStringsSep ", " (map toString cfg.hostPorts);
 in
 {
   options.containerFirewall = {
@@ -19,6 +20,19 @@ in
         web = [ 8080 ];
       };
       description = "TCP ports other containers, by name, can connect to. Opens them here, and the host forwards only these, from only those containers.";
+    };
+
+    hostAddress = lib.mkOption {
+      type = lib.types.str;
+      readOnly = true;
+      description = "The host's address, set by the framework.";
+    };
+
+    hostPorts = lib.mkOption {
+      type = lib.types.listOf lib.types.port;
+      default = [ ];
+      example = [ 8081 ];
+      description = "TCP ports on the host this container can connect to. Opens them in this egress, and the host accepts only these, from only this container.";
     };
 
     extraOutputRules = lib.mkOption {
@@ -50,6 +64,9 @@ in
             ${lib.optionalString (config.networking.nameservers != [ ]) ''
               ip daddr { ${lib.concatStringsSep ", " config.networking.nameservers} } ${dnsPorts} accept
             ''}
+            ${lib.optionalString (
+              cfg.hostPorts != [ ]
+            ) "ip daddr ${cfg.hostAddress} tcp dport { ${hostPortRule} } accept"}
             ${cfg.extraOutputRules}
           }
         '';
