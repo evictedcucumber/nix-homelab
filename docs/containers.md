@@ -163,7 +163,7 @@ just passkey dcyclops
 The same command gives a new link if the passkey is lost. Technitium and Grafana reach
 `id.homelab.zezura.cc` through the proxy's address on the LAN, which the host forwards to the
 proxy only for the containers its `allowFrom` names, and the proxy lets them fetch only the
-sign-in configuration, keys, token and userinfo.
+sign-in configuration, keys, pushed sign-in request, token and userinfo.
 
 ```bash
 sudo nixos-container run pocket-id -- journalctl -u pocket-id -u pocket-id-provision -u caddy

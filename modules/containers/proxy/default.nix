@@ -93,13 +93,14 @@ in
               defer
             }
 
-            # Technitium and Grafana only fetch Pocket ID's sign-in configuration and keys, and
-            # exchange the code, so they can't use the proxy for anything else.
+            # Technitium and Grafana only fetch Pocket ID's sign-in configuration and keys, push
+            # the sign-in request (Technitium) and exchange the code, so they can't use the proxy
+            # for anything else.
             @oidcClient {
               remote_ip ${technitium} ${grafana}
               not {
                 host id.${domain}
-                path /.well-known/openid-configuration /.well-known/jwks.json /api/oidc/token /api/oidc/userinfo
+                path /.well-known/openid-configuration /.well-known/jwks.json /api/oidc/par /api/oidc/token /api/oidc/userinfo
               }
             }
             handle @oidcClient {
