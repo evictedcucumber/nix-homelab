@@ -345,7 +345,10 @@ everywhere:
 
 2. Replace the admin recipient (the first one) in `.sops.yaml` with its public key.
 3. Move the old `secrets/<host>.yaml` files aside and run `just secrets-init <host>` for
-   each host.
+   each host. It generates a new Pocket ID encryption key and Grafana secret key, so neither
+   app can read the data it stored with the old ones.
 4. The host key files are encrypted for the old admin key, so delete them and run
    `just secrets-keygen <host>` for each host, then commit.
-5. [Push the key](#push-the-key-and-deploy) to each host, then deploy.
+5. Reinstall each host with `just vm rebuild <host>`, which wipes that stored data, then
+   [push the key](#push-the-key-and-deploy) and deploy. A deploy alone leaves Pocket ID and
+   Grafana with data they can't decrypt.
