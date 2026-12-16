@@ -142,7 +142,7 @@ vulnix host:
     fi
     exit "$rc"
 
-# Ask for the Technitium and Cloudflare secrets and login passwords (15+ characters, mixed case, a digit and a symbol), then create secrets/<host>.yaml
+# Ask for each service's secrets and the login passwords (15+ characters, mixed case, a digit and a symbol), then create secrets/<host>.yaml
 [arg("host", pattern="[a-z][a-z0-9-]*")]
 secrets-init host:
     scripts/secrets.sh init {{ host }}

@@ -6,7 +6,7 @@ NixOS homelab managed with a Nix flake, and deployed over SSH from the control n
 - Deploys signed from the control node, with SSH host keys pinned per host
 - Secrets and login password hashes encrypted with sops and per-host age keys
 - Post-quantum SSH, age and TLS wherever the software allows
-- Containerised Technitium DNS and Caddy proxy, with Let's Encrypt certificates
+- Containerised Technitium DNS, Caddy proxy with Let's Encrypt certificates, and Prometheus and Grafana monitoring
 
 ## Install
 
@@ -45,6 +45,6 @@ Run `just check` before you commit, and `just status` to see whether the hosts m
 - [`docs/adding-a-host.md`](docs/adding-a-host.md): what a new host needs
 - [`docs/vms.md`](docs/vms.md): Hyper-V VMs, the install ISO and the dev desktop
 - [`docs/networking.md`](docs/networking.md): Hyper-V networks and service addresses
-- [`docs/containers.md`](docs/containers.md): adding a container, Technitium and Caddy
+- [`docs/containers.md`](docs/containers.md): adding a container, Technitium, Caddy, Prometheus and Grafana
 - [`docs/secrets.md`](docs/secrets.md): where each secret lives
 - [`docs/post-quantum.md`](docs/post-quantum.md): what is post-quantum, and what is waiting

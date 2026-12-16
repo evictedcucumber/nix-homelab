@@ -1,6 +1,6 @@
-# Creates Pocket ID's admin user, group and the Technitium client through its API on every
-# start, so the only manual step is registering the admin's passkey. The client's secret is the
-# sops secret, which Technitium gets too.
+# Creates Pocket ID's admin user, and a group and client for each web interface that signs in
+# through it, through its API on every start, so the only manual step is registering the admin's
+# passkey. A client's secret is the sops secret, which its web interface gets too.
 {
   config,
   lib,
@@ -10,12 +10,27 @@
 let
   user = config.networking.hostName;
   domain = config.networking.domain;
-  group = "technitium_admins";
-  client = "technitium";
-  credentials = [
-    "pocket-id-api-key"
-    "technitium-sso-client-secret"
+
+  # Only a group's members may sign in to its client, and the admin user is in every group.
+  clients = [
+    {
+      id = "technitium";
+      name = "Technitium";
+      callback = "https://technitium.${domain}/sso/callback";
+      group = "technitium_admins";
+      groupLabel = "Technitium admins";
+      credential = "technitium-sso-client-secret";
+    }
+    {
+      id = "grafana";
+      name = "Grafana";
+      callback = "https://grafana.${domain}/login/generic_oauth";
+      group = "grafana_admins";
+      groupLabel = "Grafana admins";
+      credential = "grafana-sso-client-secret";
+    }
   ];
+  credentials = [ "pocket-id-api-key" ] ++ map (c: c.credential) clients;
 
   # Without the admin user Pocket ID's /setup stays open, where the first visitor becomes admin.
   adminUser = "lifepod";
@@ -30,12 +45,16 @@ let
     text = ''
       export LC_ALL=C
       api=http://127.0.0.1:1411/api
-      secret=$(< "$CREDENTIALS_DIRECTORY/technitium-sso-client-secret")
+
       # Pocket ID accepts only 16 or more printable ASCII characters, which a retry wouldn't fix.
-      if ! [[ $secret =~ ^[[:print:]]{16,}$ ]]; then
-        echo "The technitium-sso-client-secret secret must be 16 or more printable ASCII characters on one line." >&2
-        exit 2
-      fi
+      check_secret() {
+        local secret
+        secret=$(< "$CREDENTIALS_DIRECTORY/$1")
+        if ! [[ $secret =~ ^[[:print:]]{16,}$ ]]; then
+          echo "The $1 secret must be 16 or more printable ASCII characters on one line." >&2
+          return 1
+        fi
+      }
 
       tmp=$(mktemp -d)
       trap 'rm -rf -- "$tmp"' EXIT
@@ -54,44 +73,68 @@ let
         sleep 1
       done
 
-      group=$(call GET 'user-groups?search=${group}&pagination[limit]=100' | jq -r '.data[] | select(.name == "${group}") | .id')
-      if [ -z "$group" ]; then
-        group=$(jq -n '{name: "${group}", friendlyName: "Technitium admins"}' | call POST user-groups --data @- | jq -r .id)
-        echo "Created the ${group} group."
-      fi
-
       user=$(call GET 'users?search=${adminUser}&pagination[limit]=100' | jq -r '.data[] | select(.username == "${adminUser}") | .id')
       if [ -z "$user" ]; then
         user=$(jq -n --arg email ${adminUser}@${domain} '{username: "${adminUser}", email: $email, firstName: "Homelab", lastName: "Admin", displayName: "${adminUser}", isAdmin: true}' | call POST users --data @- | jq -r .id)
         echo "Created the ${adminUser} user."
       fi
-      # Added to what the user is in already, so groups given in the web interface stay.
-      jq -n --argjson ids "$(call GET users/"$user"/groups | jq -c --arg group "$group" 'map(.id) + [$group] | unique')" '{userGroupIds: $ids}' | call PUT users/"$user"/user-groups --data @- > /dev/null
 
-      # Only the group's members may sign in to it.
-      body=$(jq -n '{
-        name: "Technitium",
-        callbackURLs: ["https://technitium.${domain}/sso/callback"],
-        isPublic: false,
-        pkceEnabled: true,
-        isGroupRestricted: true
-      }')
-      if call GET oidc/clients/${client} -o /dev/null 2> /dev/null; then
-        printf %s "$body" | call PUT oidc/clients/${client} --data @- > /dev/null
-      else
-        jq --arg id ${client} '. + {$id}' <<< "$body" | call POST oidc/clients --data @- > /dev/null
-        echo "Created the ${client} client."
-      fi
-      jq -n --arg group "$group" '{userGroupIds: [$group]}' | call PUT oidc/clients/${client}/allowed-user-groups --data @- > /dev/null
+      # Arguments: client id, client name, callback URL, group name, group label, secret name.
+      setup_client() {
+        local id=$1 name=$2 callback=$3 group_name=$4 group_label=$5 credential=$6
+        local group body old secret_id
 
-      # The stored secrets can't be read back, so the sops secret is added and the others, which
-      # may be older ones, are deleted. The client always has one if this fails in between.
-      old=$(call GET oidc/clients/${client} | jq -r '.credentials.secrets[]?.id')
-      jq -n --rawfile secret "$CREDENTIALS_DIRECTORY/technitium-sso-client-secret" '{secret: ($secret | sub("\n+$"; ""))}' | call POST oidc/clients/${client}/secrets --data @- > /dev/null
-      while IFS= read -r id; do
-        [ -z "$id" ] || call DELETE oidc/clients/${client}/secrets/"$id" > /dev/null
-      done <<< "$old"
-      echo "Set up the ${client} client."
+        group=$(call GET "user-groups?search=$group_name&pagination[limit]=100" | jq -r --arg name "$group_name" '.data[] | select(.name == $name) | .id')
+        if [ -z "$group" ]; then
+          group=$(jq -n --arg name "$group_name" --arg label "$group_label" '{name: $name, friendlyName: $label}' | call POST user-groups --data @- | jq -r .id)
+          echo "Created the $group_name group."
+        fi
+        # Added to what the user is in already, so groups given in the web interface stay.
+        jq -n --argjson ids "$(call GET users/"$user"/groups | jq -c --arg group "$group" 'map(.id) + [$group] | unique')" '{userGroupIds: $ids}' | call PUT users/"$user"/user-groups --data @- > /dev/null
+
+        # Only the group's members may sign in to it.
+        body=$(jq -n --arg name "$name" --arg callback "$callback" '{
+          name: $name,
+          callbackURLs: [$callback],
+          isPublic: false,
+          pkceEnabled: true,
+          isGroupRestricted: true
+        }')
+        if call GET oidc/clients/"$id" -o /dev/null 2> /dev/null; then
+          printf %s "$body" | call PUT oidc/clients/"$id" --data @- > /dev/null
+        else
+          jq --arg id "$id" '. + {$id}' <<< "$body" | call POST oidc/clients --data @- > /dev/null
+          echo "Created the $id client."
+        fi
+        jq -n --arg group "$group" '{userGroupIds: [$group]}' | call PUT oidc/clients/"$id"/allowed-user-groups --data @- > /dev/null
+
+        # The stored secrets can't be read back, so the sops secret is added and the others, which
+        # may be older ones, are deleted. The client always has one if this fails in between.
+        old=$(call GET oidc/clients/"$id" | jq -r '.credentials.secrets[]?.id')
+        jq -n --rawfile secret "$CREDENTIALS_DIRECTORY/$credential" '{secret: ($secret | sub("\n+$"; ""))}' | call POST oidc/clients/"$id"/secrets --data @- > /dev/null
+        while IFS= read -r secret_id; do
+          [ -z "$secret_id" ] || call DELETE oidc/clients/"$id"/secrets/"$secret_id" > /dev/null
+        done <<< "$old"
+        echo "Set up the $id client."
+      }
+
+      # A bad secret skips only its client, after the admin user exists, which closes /setup.
+      bad_secret=0
+      ${lib.concatMapStringsSep "\n" (
+        c:
+        "if check_secret ${c.credential}; then setup_client ${
+          lib.escapeShellArgs [
+            c.id
+            c.name
+            c.callback
+            c.group
+            c.groupLabel
+            c.credential
+          ]
+        }; else bad_secret=1; fi"
+      ) clients}
+      # Exit 2, so the unit doesn't retry what only a new secret fixes.
+      [ "$bad_secret" = 0 ] || exit 2
     '';
   };
 
@@ -124,7 +167,7 @@ in
   environment.systemPackages = [ loginLink ];
 
   systemd.services.pocket-id-provision = {
-    description = "Set up Pocket ID's Technitium client";
+    description = "Set up Pocket ID's admin user, groups and clients";
     wantedBy = [ "pocket-id.service" ];
     # Stops and starts with Pocket ID, so every start applies it again.
     bindsTo = [ "pocket-id.service" ];

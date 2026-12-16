@@ -8,7 +8,8 @@ behaviour is in `just --list`; the steps are in [manual-setup.md](manual-setup.m
 | `captain` and `riley` login passwords | `secrets/<host>.yaml`, yescrypt hashes encrypted with sops | sops-nix decrypts them before the users are set up, for `hashedPasswordFile` |
 | Technitium admin password | `secrets/<host>.yaml`, encrypted with sops | sops-nix decrypts it on the host, and a systemd credential carries it into its [container](containers.md) |
 | Cloudflare API token | `secrets/<host>.yaml`, encrypted with sops | sops-nix decrypts it on the host, and the [certificate](containers.md#certificate) issuing loads it |
-| Pocket ID encryption key and API key, Technitium's single sign-on client secret | `secrets/<host>.yaml`, encrypted with sops | sops-nix decrypts them on the host, and systemd credentials carry them into the [containers](containers.md#pocket-id) that need them |
+| Pocket ID encryption key and API key, the single sign-on client secrets of Technitium and Grafana | `secrets/<host>.yaml`, encrypted with sops | sops-nix decrypts them on the host, and systemd credentials carry them into the [containers](containers.md#pocket-id) that need them |
+| Grafana secret key | `secrets/<host>.yaml`, encrypted with sops | sops-nix decrypts it on the host, and a systemd credential carries it into the [container](containers.md#grafana) |
 
 Each host decrypts with its own age key in `/var/lib/sops-nix/key.txt`, so a reinstall
 doesn't change `.sops.yaml` or the secrets files. The control node keeps it in
@@ -25,11 +26,18 @@ compromise, [rotate the key and the values](manual-setup.md#after-a-compromise).
 
 ## Pocket ID
 
-The keys are `pocket-id-encryption-key`, `pocket-id-api-key` and `technitium-sso-client-secret`:
-each a random string of at least 16 printable characters on one line, such as 32 from your
-password manager. A host that already has a `secrets/<host>.yaml` needs them added with
-`sops secrets/<host>.yaml` before the deploy, or the build fails. Changing the encryption key
-of a running Pocket ID breaks its stored data, so set it once.
+The keys are `pocket-id-encryption-key`, `pocket-id-api-key`, `technitium-sso-client-secret` and
+`grafana-sso-client-secret`: each a random string of at least 16 printable characters on one
+line, such as 32 from your password manager. A host that already has a `secrets/<host>.yaml`
+needs them added with `sops secrets/<host>.yaml` before the deploy, or the build fails. Changing
+the encryption key of a running Pocket ID breaks its stored data, so set it once.
+
+## Grafana
+
+The key `grafana-secret-key` is a random string on one line, such as 32 or more printable
+characters from your password manager. It encrypts the secrets Grafana stores, and Grafana has no way to rotate it, so set it
+once. `grafana-sso-client-secret` is under [Pocket ID](#pocket-id). A host that already has a
+`secrets/<host>.yaml` needs both added with `sops secrets/<host>.yaml` before the deploy.
 
 ## Cloudflare API token
 

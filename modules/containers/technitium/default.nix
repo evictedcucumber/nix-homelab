@@ -13,6 +13,7 @@ let
       proxy = "proxy";
       technitium = "proxy";
       id = "proxy";
+      grafana = "proxy";
     }
     // {
       ${config.networking.hostName} =

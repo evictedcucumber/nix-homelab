@@ -55,6 +55,7 @@ so allowing something on one side changes nothing until the other allows it too:
 | Outbound connections | `containerFirewall.extraOutputRules = "tcp dport 443 accept";` | `networking.firewall.extraForwardRules = ''iifname "ve-web" tcp dport 443 accept'';` |
 | Inbound from the host | `networking.firewall.allowedTCPPorts = [ 80 ];`              | Nothing, the host can connect to its containers                    |
 | Inbound from another container | `containerFirewall.allowFrom.web = [ 8080 ];`, in the destination, naming the source. TCP only | Nothing, this opens the port there too and forwards only it, from only `web` |
+| Outbound to the host | `containerFirewall.hostPorts = [ 8081 ];`. TCP only | Nothing, this opens the port on the host to this container only, on its own interface |
 
 Root in a container can flush that container's firewall, so treat it as policy for what the
 container should do, and the host's rules as the limit on a compromised one. A host rule
@@ -121,13 +122,14 @@ staging certificates, so the host's containers trust its roots
 `modules/containers/proxy/` runs Caddy on every host, in a container named `proxy` at
 `10.233.0.3`, with no admin interface or password. It serves `*.homelab.zezura.cc` over
 HTTPS (TLS 1.3 with X25519MLKEM768 only) with the wildcard certificate and forwards
-`technitium.homelab.zezura.cc` to Technitium's web interface and `id.homelab.zezura.cc` to
-[Pocket ID](#pocket-id). Any other name is aborted with no reply.
+`technitium.homelab.zezura.cc` to Technitium's web interface, `id.homelab.zezura.cc` to
+[Pocket ID](#pocket-id) and `grafana.homelab.zezura.cc` to [Grafana](#grafana). Any other name
+is aborted with no reply.
 
 To proxy another name, add a `@name host ...` matcher and a `handle` block to the site's
 `extraConfig` in `modules/containers/proxy/default.nix`. For a new name, also add a record to
 `addresses` in `modules/containers/technitium/default.nix`. Then deploy. Its only outbound
-rules are TCP 53443 to Technitium and 8443 to Pocket ID, plus DNS: allow more as in [Allowing traffic](#allowing-traffic).
+rules are TCP 53443 to Technitium and 8443 to Pocket ID and Grafana, plus DNS: allow more as in [Allowing traffic](#allowing-traffic).
 
 Check the logs from the host:
 
@@ -144,26 +146,61 @@ TLS 1.3 with X25519MLKEM768 only. It has no address on the LAN and no outbound r
 are off, analytics and update checks are disabled.
 
 A unit creates the admin user `lifepod` (email `lifepod@homelab.zezura.cc`, a login name rather
-than a mailbox), the `technitium_admins` group with that user in it, and the Technitium client
-with `technitium-sso-client-secret` as its secret, on every start. Technitium gets the same
-secret. Creating the user also closes `/setup`, where the first visitor would become admin. The
+than a mailbox) and, for Technitium and Grafana, a group with that user in it
+(`technitium_admins`, `grafana_admins`) and a client with `technitium-sso-client-secret` or
+`grafana-sso-client-secret` as its secret, on every start. Each gets the same secret. Creating the user also closes `/setup`, where the first visitor would become admin. The
 other secrets are `pocket-id-encryption-key`, which encrypts its database, so losing it loses
 the stored keys, and `pocket-id-api-key`, which the unit authenticates with and which is
 admin-equivalent. See [Secrets](secrets.md).
 
 The user has no passkey yet. After the first deploy, and after every reinstall, which wipes
 Pocket ID's database, get a one-time login link, open it within 15 minutes and register a
-passkey. Then use Sign in with SSO on Technitium:
+passkey. Then use Sign in with SSO on Technitium, or open Grafana:
 
 ```bash
 just passkey dcyclops
 ```
 
-The same command gives a new link if the passkey is lost. Technitium reaches
+The same command gives a new link if the passkey is lost. Technitium and Grafana reach
 `id.homelab.zezura.cc` through the proxy's address on the LAN, which the host forwards to the
-proxy only for the containers its `allowFrom` names, and the proxy lets it fetch only the
+proxy only for the containers its `allowFrom` names, and the proxy lets them fetch only the
 sign-in configuration, keys, token and userinfo.
 
 ```bash
 sudo nixos-container run pocket-id -- journalctl -u pocket-id -u pocket-id-provision -u caddy
+```
+
+## Prometheus
+
+`modules/containers/prometheus/` runs [Prometheus](https://prometheus.io) in a container named
+`prometheus` at `10.233.0.5`. It scrapes every 15 seconds, over TLS 1.3 with X25519MLKEM768, the
+host's cAdvisor (`modules/nixos/cadvisor.nix`), which reports the host's and each container's
+CPU, memory, network and disk IO, and itself, and keeps 15 days. It has no address on the LAN
+and no proxy name: only [Grafana](#grafana) reaches it, through a Caddy in the container, and
+its only outbound rule is TCP 8081 to the host for cAdvisor. Its data is in
+`/var/lib/container-data/prometheus`.
+
+```bash
+sudo nixos-container run prometheus -- journalctl -u prometheus -u caddy
+```
+
+## Grafana
+
+`modules/containers/grafana/` runs [Grafana](https://grafana.com/oss/grafana/) in a container
+named `grafana` at `10.233.0.6`. It is at `https://grafana.homelab.zezura.cc` through the proxy,
+which reaches a Caddy in the container over TLS 1.3 with X25519MLKEM768 only. Sign in is only
+with Pocket ID, as the `lifepod` user once its [passkey](#pocket-id) is registered, and members
+of the `grafana_admins` group are Grafana admins. There is no local login and no sign-up, and
+analytics, update checks and gravatar are off. Its outbound rules are TCP 9443 to Prometheus and
+443 to the proxy's LAN address, for Pocket ID.
+
+The Prometheus data source and the Host and containers dashboard are provisioned from Nix, so
+changes in the web interface are lost: edit `modules/containers/grafana/dashboards/` instead.
+The dashboard shows the host's CPU and memory, each container's CPU, memory, network, disk IO
+and uptime, and whether the scrapes work. The secrets are
+`grafana-sso-client-secret` and `grafana-secret-key`, which encrypts what Grafana stores, so
+losing it loses the stored secrets. See [Secrets](secrets.md).
+
+```bash
+sudo nixos-container run grafana -- journalctl -u grafana -u caddy
 ```

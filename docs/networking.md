@@ -49,7 +49,7 @@ host's network:
 
 Technitium also answers for names under `homelab.zezura.cc`: the host's own name is its
 address, `dns.` is Technitium's (its DNS over TLS and HTTPS name), and `proxy.`,
-`technitium.` and `id.` are Caddy's (see [Caddy](containers.md#caddy)). Each host's Technitium knows
+`technitium.`, `id.` and `grafana.` are Caddy's (see [Caddy](containers.md#caddy)). Each host's Technitium knows
 only its own host's names. Only clients that use Technitium for DNS can resolve them.
 
 For Technitium's ports, DNS over HTTPS URL and certificate, see

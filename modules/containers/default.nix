@@ -2,7 +2,9 @@
 {
   imports = [
     ./certificate.nix
+    ./grafana
     ./pocket-id
+    ./prometheus
     ./proxy
     ./technitium
   ];

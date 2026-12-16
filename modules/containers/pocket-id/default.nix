@@ -24,6 +24,7 @@ in
       "pocket-id-encryption-key"
       "pocket-id-api-key"
       "technitium-sso-client-secret"
+      "grafana-sso-client-secret"
     ];
 
     config = {

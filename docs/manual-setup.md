@@ -149,7 +149,7 @@ Store that offline, swap `keys/nix-homelab-signing-backup.pub` for its public ha
 
 If `secrets/<host>.yaml` is missing, create it, encrypted for the admin key, and for the
 host's key too if `just secrets-keygen <host>` already ran. It asks
-twice for the Technitium admin password, the Cloudflare API token, the three Pocket ID secrets and the `captain` and
+twice for the Technitium admin password, the Cloudflare API token, the five Pocket ID and Grafana secrets and the `captain` and
 `riley` login passwords. Generate them in your password manager and keep them there.
 `secrets/dcyclops.yaml` already exists.
 

@@ -5,6 +5,7 @@ let
   domain = config.networking.domain;
   technitium = config.containers.technitium.localAddress;
   pocketId = config.containers.pocket-id.localAddress;
+  grafana = config.containers.grafana.localAddress;
   dataDir = "/var/lib/proxy";
   certificateDir = "${dataDir}/tls";
   certificate = "${certificateDir}/certificate.pem";
@@ -40,13 +41,15 @@ in
     ];
 
     config = {
-      # Only the web interface, which technitium.<domain> forwards to, and Pocket ID.
+      # Only the web interfaces the names forward to, and Pocket ID.
       containerFirewall.extraOutputRules = ''
         ip daddr ${technitium} tcp dport 53443 accept
         ip daddr ${pocketId} tcp dport 8443 accept
+        ip daddr ${grafana} tcp dport 8443 accept
       '';
-      # Technitium fetches id.<domain>'s sign-in configuration through here, the name resolving to this address.
+      # Technitium and Grafana fetch id.<domain>'s sign-in endpoints through here, the name resolving to this address.
       containerFirewall.allowFrom.technitium = [ 443 ];
+      containerFirewall.allowFrom.grafana = [ 443 ];
       networking.firewall.allowedTCPPorts = [
         80
         443
@@ -90,16 +93,16 @@ in
               defer
             }
 
-            # Technitium only fetches Pocket ID's sign-in configuration and keys, and exchanges the
-            # code, so it can't use the proxy for anything else.
-            @technitiumClient {
-              remote_ip ${technitium}
+            # Technitium and Grafana only fetch Pocket ID's sign-in configuration and keys, and
+            # exchange the code, so they can't use the proxy for anything else.
+            @oidcClient {
+              remote_ip ${technitium} ${grafana}
               not {
                 host id.${domain}
                 path /.well-known/openid-configuration /.well-known/jwks.json /api/oidc/token /api/oidc/userinfo
               }
             }
-            handle @technitiumClient {
+            handle @oidcClient {
               abort
             }
 
@@ -122,6 +125,18 @@ in
                   tls_insecure_skip_verify
                   tls_curves x25519mlkem768
                   tls_server_name id.${domain}
+                }
+              }
+            }
+
+            @grafana host grafana.${domain}
+            handle @grafana {
+              reverse_proxy https://${grafana}:8443 {
+                # Its Caddy only has a certificate of its own CA.
+                transport http {
+                  tls_insecure_skip_verify
+                  tls_curves x25519mlkem768
+                  tls_server_name grafana.${domain}
                 }
               }
             }
