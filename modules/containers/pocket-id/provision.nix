@@ -143,7 +143,6 @@ let
   loginLink = pkgs.writeShellApplication {
     name = "pocket-id-login-link";
     runtimeInputs = [
-      pkgs.coreutils
       pkgs.curl
       pkgs.jq
     ];
