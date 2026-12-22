@@ -41,11 +41,7 @@
       hostModules = name: [
         {
           networking.hostName = name;
-          nixpkgs.overlays = [
-            my-nixpkgs.overlays.default
-            # Fallback for packages broken on unstable, used as `pkgs.stable.<name>`.
-            my-nixpkgs.overlays.stable
-          ];
+          nixpkgs.overlays = [ my-nixpkgs.overlays.default ];
         }
         disko.nixosModules.disko
         home-manager.nixosModules.home-manager
@@ -91,7 +87,10 @@
         nixpkgs.lib.genAttrs [ "x86_64-linux" ] (
           system:
           let
-            pkgs = nixpkgs.legacyPackages.${system};
+            pkgs = import nixpkgs {
+              inherit system;
+              overlays = [ my-nixpkgs.overlays.default ];
+            };
           in
           f {
             inherit pkgs;
