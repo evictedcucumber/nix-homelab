@@ -2,28 +2,36 @@
 # Waits until a host and each of its containers have finished starting, then shows whether each
 # runs with no failed units. Read-only. Exits 1 if any has failed units or is still starting
 # after the timeout.
-# Usage: wait.sh <host> [timeout-seconds]
 # Needs ssh and NIX_SSHOPTS from just. Asks for the deploy user's sudo password once, as only root
 # can read a container's systemd.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+# shellcheck source=/dev/null
+source scripts/lib.sh
+
+usage="usage: $0 <host> [timeout-seconds]"
+case "${1:-}" in
+    -h | --help)
+        echo "$usage"
+        exit 0
+        ;;
+esac
+[[ $# -ge 1 && $# -le 2 && -n $1 ]] || {
+    echo "$usage" >&2
+    exit 2
+}
 
 user=${DEPLOY_USER:-captain}
 : "${NIX_SSHOPTS:?run this through just, which sets it}"
 
-host=${1:?usage: wait.sh <host> [timeout-seconds]}
+host=$1
 timeout=${2:-300}
 [[ $timeout =~ ^[1-9][0-9]*$ ]] || {
     echo "error: timeout must be a whole number of seconds" >&2
     exit 2
 }
 address=$(scripts/deploy.sh address "$host")
-
-# Drops control characters except newline and tab, so a container can't send terminal escapes.
-plain() {
-    tr -d '\000-\010\013-\037\177'
-}
 
 # Runs on the host as root.
 wait_all() {

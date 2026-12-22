@@ -4,6 +4,8 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+# shellcheck source=/dev/null
+source scripts/lib.sh
 
 user=${DEPLOY_USER:-captain}
 
@@ -13,18 +15,33 @@ default_address() {
     address=$(nix eval --raw ".#nixosConfigurations.$1.config" \
         --apply 'c: if c.lan.prefix == null || !c.services.openssh.enable then "" else "${c.lan.prefix}.${toString c.lan.hostNumber}"') &&
         [ -n "$address" ] || {
-        echo "no address for $1: it needs a nixosConfigurations entry that sets lan.prefix and runs SSH" >&2
-        return 1
-    }
+            echo "no address for $1: it needs a nixosConfigurations entry that sets lan.prefix and runs SSH" >&2
+            return 1
+        }
     echo "$address"
 }
 
 usage() {
-    echo "usage: $0 address <host> | $0 <switch|test> <host>" >&2
+    cat << EOF
+usage: $0 <command> <host>
+  switch <host>    build, copy and activate the host's system
+  test <host>      the same, but only until the next reboot
+  address <host>   print the host's address
+EOF
+}
+
+usage_error() {
+    usage >&2
     exit 2
 }
 
-[ $# -eq 2 ] || usage
+case "${1:-}" in
+    -h | --help)
+        usage
+        exit 0
+        ;;
+esac
+[ $# -eq 2 ] || usage_error
 action=$1
 host=$2
 [[ $host =~ ^[a-z][a-z0-9-]*$ ]] || {
@@ -44,7 +61,7 @@ fi
 
 case "$action" in
     switch | test) ;;
-    *) usage ;;
+    *) usage_error ;;
 esac
 
 : "${NIX_SSHOPTS:?run this through just, which sets it}"
@@ -77,8 +94,9 @@ out=$(nix build --no-link --print-out-paths ".#nixosConfigurations.$host.config.
 nix store sign --recursive --key-file "$key" "$out"
 nix copy --to "ssh-ng://$target" "$out"
 
+# The diff only informs the prompt below, so a failure doesn't stop the deploy.
 # shellcheck disable=SC2086,SC2029
-ssh $NIX_SSHOPTS -- "$target" nix store diff-closures /run/current-system "$out" | tr -d '\000-\010\013-\037\177' || true
+ssh $NIX_SSHOPTS -- "$target" nix store diff-closures /run/current-system "$out" | plain || true
 
 read -r -p "Activate this on $host? [y/N] " answer || answer=n
 case "$answer" in

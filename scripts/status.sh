@@ -1,11 +1,24 @@
 #!/usr/bin/env bash
 # Shows each host's SSH reachability, whether it runs what the repo evaluates to, its failed
 # systemd units, and the days left on the certificate its proxy serves. Read-only. Exits 1 if a
-# managed host is unreachable or has failed units.
+# managed host is unreachable or has failed units, or if its certificate settings can't be evaluated.
 # Needs nix, ssh and openssl, and NIX_SSHOPTS from just.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+# shellcheck source=/dev/null
+source scripts/lib.sh
+
+case "${1:-}" in
+    -h | --help)
+        echo "usage: $0"
+        exit 0
+        ;;
+esac
+[ $# -eq 0 ] || {
+    echo "usage: $0" >&2
+    exit 2
+}
 
 user=${DEPLOY_USER:-captain}
 : "${NIX_SSHOPTS:?run this through just, which sets it}"
@@ -17,19 +30,14 @@ host_info='c: "${c.networking.domain} ${toString (c.containers.proxy.lan.address
 err=$(mktemp)
 trap 'rm -f -- "$err"' EXIT
 
-# Drops control characters except newline and tab, so a host can't send terminal escapes.
-plain() {
-    tr -d '\000-\010\013-\037\177'
-}
-
 certificate_days() {
     local domain=$1 address=$2 end
     # The proxy serves one wildcard certificate for any name under the domain, so any such name works.
     end=$(timeout 10 openssl s_client -connect "$address:443" -servername "status.$domain" < /dev/null 2> /dev/null |
         openssl x509 -noout -enddate 2> /dev/null) || {
-        echo "unreachable"
-        return
-    }
+            echo "unreachable"
+            return
+        }
     echo "$((($(date -d "${end#notAfter=}" +%s) - $(date +%s)) / 86400)) days left"
 }
 
@@ -42,9 +50,9 @@ check_host() {
     # shellcheck disable=SC2086,SC2029
     out=$(ssh -n -o BatchMode=yes -o ConnectTimeout=5 $NIX_SSHOPTS -- "$user@$address" \
         "set -o pipefail; readlink -f /run/current-system; systemctl --failed --plain --no-legend | awk '{print \$1}'" 2> "$err") || {
-        echo "  ssh:         unreachable ($(tail -n 1 "$err" | plain))"
-        return 1
-    }
+            echo "  ssh:         unreachable ($(tail -n 1 "$err" | plain))"
+            return 1
+        }
     echo "  ssh:         reachable"
 
     out=$(plain <<< "$out")
