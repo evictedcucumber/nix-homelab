@@ -5,26 +5,19 @@
     Enable or disable IPv4 forwarding on the WSL and Hyper-V lab switch interfaces.
 
 .DESCRIPTION
-    Enabling lets a WSL2 instance route to Hyper-V VMs on the lab switch(es).
+    Enabling lets a WSL2 instance route to Hyper-V VMs on the lab switch.
     Disabling turns forwarding off again on the same interfaces.
 
     The WSL vEthernet interface is recreated every time WSL restarts, which
     resets its forwarding flag, so re-run this after `wsl --shutdown`. The
     forwarding flag on the Hyper-V switch interface persists across reboots.
 
-    The WSL adapter is matched by exact name, so this works whether it is named
-    "vEthernet (WSL)" or "vEthernet (WSL (Hyper-V firewall))".
-
     Enabling also adds a Hyper-V firewall rule that blocks inbound connections
-    from the lab subnets to WSL, so VMs cannot open connections to services in
+    from the lab subnet to WSL, so VMs cannot open connections to services in
     WSL. Disabling removes it. Neither touches the rule with -SkipWsl.
 
 .PARAMETER Action
     Enable or Disable.
-
-.PARAMETER SwitchName
-    The lab's Hyper-V virtual switch, whose host vEthernet interface should have
-    forwarding changed. Only 'NixHomelabDev' exists, and it is the default.
 
 .PARAMETER SkipWsl
     Do not touch the WSL vEthernet interface or its Hyper-V firewall rule.
@@ -41,8 +34,6 @@ param(
     [ValidateSet('Enable', 'Disable')]
     [string]$Action,
 
-    [ValidateSet('NixHomelabDev')]
-    [string[]]$SwitchName = @('NixHomelabDev'),
     [switch]$SkipWsl
 )
 
@@ -53,10 +44,9 @@ $State = $Action -eq 'Enable' ? 'Enabled' : 'Disabled'
 $WslAdapterNames = @('vEthernet (WSL)', 'vEthernet (WSL (Hyper-V firewall))')
 $WslVmCreatorId = '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}'
 $FirewallRuleName = 'NixHomelab-Block-Lab-To-WSL'
+$SwitchName = 'NixHomelabDev'
 # Repeats the subnet in create-nix-vm.ps1, which cannot be dot-sourced: it acts on load.
-$LabSubnets = @{
-    'NixHomelabDev' = '172.16.1.0/24'
-}
+$LabSubnet = '172.16.1.0/24'
 
 function Set-Forwarding
 {
@@ -92,14 +82,7 @@ function Set-WslFirewallRule
     [CmdletBinding(SupportsShouldProcess = $true)]
     param()
 
-    $subnets = $SwitchName | Where-Object { $LabSubnets.ContainsKey($_) } | ForEach-Object { $LabSubnets[$_] }
-    if ($Action -eq 'Enable' -and $subnets.Count -eq 0)
-    {
-        Write-Warning "No known subnet for the given switches; not changing the Hyper-V firewall rule."
-        return
-    }
-
-    # Recreated on every Enable, so it always covers the switches given this time.
+    # Recreated on every Enable.
     $exists = [bool](Get-NetFirewallHyperVRule -Name $FirewallRuleName -ErrorAction SilentlyContinue)
     if ($exists -and $PSCmdlet.ShouldProcess($FirewallRuleName, 'Remove Hyper-V firewall rule'))
     {
@@ -107,11 +90,11 @@ function Set-WslFirewallRule
         Write-Host "Removed Hyper-V firewall rule '$FirewallRuleName'." -ForegroundColor Cyan
     }
 
-    if ($Action -eq 'Enable' -and $PSCmdlet.ShouldProcess($FirewallRuleName, "Block inbound to WSL from $($subnets -join ', ')"))
+    if ($Action -eq 'Enable' -and $PSCmdlet.ShouldProcess($FirewallRuleName, "Block inbound to WSL from $LabSubnet"))
     {
         New-NetFirewallHyperVRule -Name $FirewallRuleName -DisplayName 'Block lab VMs to WSL' `
-            -Direction Inbound -Action Block -VMCreatorId $WslVmCreatorId -RemoteAddresses $subnets | Out-Null
-        Write-Host "Added Hyper-V firewall rule '$FirewallRuleName' for $($subnets -join ', ')." -ForegroundColor Cyan
+            -Direction Inbound -Action Block -VMCreatorId $WslVmCreatorId -RemoteAddresses $LabSubnet | Out-Null
+        Write-Host "Added Hyper-V firewall rule '$FirewallRuleName' for $LabSubnet." -ForegroundColor Cyan
         Write-Host "Check it: a VM -> WSL connection should fail and WSL -> VM SSH should still work." -ForegroundColor Yellow
     }
 }
@@ -124,18 +107,15 @@ if (-not $SkipWsl)
 
 $adapters = [System.Collections.Generic.List[object]]::new()
 
-foreach ($name in $SwitchName)
+$alias = "vEthernet ($SwitchName)"
+$found = Get-NetAdapter | Where-Object { $_.Name -eq $alias }
+if ($found)
 {
-    $alias = "vEthernet ($name)"
-    $found = Get-NetAdapter | Where-Object { $_.Name -eq $alias }
-    if ($found)
-    {
-        $adapters.Add($found)
-    }
-    else
-    {
-        Write-Warning "Adapter '$alias' not found (is the '$name' switch created?)."
-    }
+    $adapters.Add($found)
+}
+else
+{
+    Write-Warning "Adapter '$alias' not found (is the '$SwitchName' switch created?)."
 }
 
 if (-not $SkipWsl)
