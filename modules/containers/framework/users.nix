@@ -7,6 +7,9 @@ let
   withData = lib.filterAttrs (_: c: c.dataDir != null) containers;
   hostDir = import ./host-dir.nix;
   nspawnFlags = import ./nspawn-flags.nix;
+  requireNoSymlink =
+    path:
+    ''[ "$(realpath -m -- ${path})" = ${path} ] || { echo "Symlink in the container's data path." >&2; exit 1; }'';
 in
 {
   options.containers = lib.mkOption {
@@ -83,7 +86,7 @@ in
             install -d -o ${toString c.uid} -g ${toString c.uid} -m 0700 ${lib.escapeShellArg (hostDir name)}
             # The container writes this tree, so a symlink in it could aim root's mkdir and chown at the host.
             # The container is stopped now, so nothing can plant one after this check.
-            [ "$(realpath -m -- ${data})" = ${data} ] || { echo "Symlink in the container's data path." >&2; exit 1; }
+            ${requireNoSymlink data}
             mkdir -p ${lib.escapeShellArg "${root}${dirOf c.dataDir}"}
             install -d -o 1000 -g 1000 -m 0700 ${data}
           ''
@@ -93,7 +96,7 @@ in
               path = lib.escapeShellArg "${hostDir name}/${dir}";
             in
             ''
-              [ "$(realpath -m -- ${path})" = ${path} ] || { echo "Symlink in the container's data path." >&2; exit 1; }
+              ${requireNoSymlink path}
               install -d -o ${toString c.uid} -g ${toString c.uid} -m 0700 -- ${path}
             ''
           ) c.dataSubdirs;

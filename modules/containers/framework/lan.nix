@@ -76,7 +76,7 @@ in
                 else
                   null;
               defaultText = lib.literalExpression ''"''${config.lan.prefix}.''${hostNumber}" when both are set, else null'';
-              example = "172.16.0.3";
+              readOnly = true;
               description = "Address on the host's network to reach the container on. Null leaves it unreachable from outside.";
             };
 
