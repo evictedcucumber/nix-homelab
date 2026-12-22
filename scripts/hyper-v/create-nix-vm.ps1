@@ -11,17 +11,14 @@
     which only works while it is Off (see -Force). Creation is rolled back on failure.
 
     Booting the ISO runs the unattended installer, which wipes every disk. So the ISO is
-    attached only to a VM whose system disk is still blank (under 1 GiB on disk, checkpoints
-    included), or with
-    -Reinstall or -Rebuild. With -Start the script waits up to 30 minutes for the
-    installer to power the VM off, detaches the ISO and boots from disk. If the install
-    does not finish, it detaches the ISO and throws. Without -Start, detach the ISO by
-    hand after the install.
+    attached only to a VM whose system disk is still blank, or with -Reinstall or
+    -Rebuild. With -Start the script waits up to 30 minutes for the install, then
+    detaches the ISO and boots from disk. Without -Start, detach the ISO by hand after
+    the install.
 
     The switch and the NAT "NixHomelabNAT" are created if missing and never removed.
-    The switch's host adapter is given its gateway address.
-    Existing system disks are never resized, and a disk the script does not
-    manage stops it. Data disks missing from an existing VM are added.
+    Existing system disks are never resized, and a disk the script does not manage stops
+    it. Data disks missing from an existing VM are added.
 
     A VM with an internet limit gets port ACLs that deny everything except private ranges
     and the allowlist. A VM without one has its ACLs removed. -Destroy and -Rebuild remove them.
@@ -157,6 +154,7 @@ $VMConfig = $VMConfigs[$VM]
 
 # Every VM shares this switch and subnet. interface-forwarding.ps1 repeats the subnet.
 $SwitchName = "NixHomelabDev"
+$LabAdapterAlias = "vEthernet ($SwitchName)"
 $HostIPAddress = "172.16.1.1"
 $Subnet = "172.16.1.0/24"
 $PrefixLength = [int]($Subnet -split "/")[1]
@@ -187,8 +185,10 @@ function Get-BaseVhdPath([string]$Path)
 }
 
 # A checkpoint's .avhdx holds only the changes, so the disk's size is the whole chain's.
-function Get-VhdChainFileSize([string]$Path)
+function Get-VhdChainFileSize
 {
+    param([Parameter(Mandatory)][string]$Path)
+
     $total = 0
     $vhd = Get-VHD -Path $Path
     while ($vhd)
@@ -199,8 +199,10 @@ function Get-VhdChainFileSize([string]$Path)
     $total
 }
 
-function Get-LabDiskDrive([string]$BaseVhdPath)
+function Get-LabDiskDrive
 {
+    param([Parameter(Mandatory)][string]$BaseVhdPath)
+
     Get-VMHardDiskDrive -VM (Get-LabVM) -ErrorAction SilentlyContinue |
         Where-Object { (Get-BaseVhdPath $_.Path) -eq $BaseVhdPath } |
         Select-Object -First 1
@@ -213,7 +215,6 @@ $CPUCount = $VMConfig.CPUCount
 # each VM's /24 subnet.
 $NatName = "NixHomelabNAT"
 $NatPrefix = "172.16.0.0/16"
-$LabAdapterAliases = @("vEthernet (NixHomelabDev)")
 
 # The VM's port ACLs allow these and deny everything else, in both directions. They must
 # match modules/nixos/lan-sources.nix.
@@ -252,8 +253,10 @@ $DataVHDPaths = @(
     }
 )
 
-function Add-LabDataDisk([string]$Path)
+function Add-LabDataDisk
 {
+    param([Parameter(Mandatory)][string]$Path)
+
     if (-not (Test-Path -LiteralPath $Path))
     {
         Write-Host "Creating $([int]($DataVHDSize / 1GB)) GB Dynamic data VHD..." -ForegroundColor Cyan
@@ -554,8 +557,10 @@ if (-not $IsoPath)
 }
 
 # VMMS attaches ISOs as the computer account, which cannot read network shares.
-function Test-NetworkPath([string]$Path)
+function Test-NetworkPath
 {
+    param([Parameter(Mandatory)][string]$Path)
+
     # \\server\share, //server/share and \\?\UNC\...; \\?\C:\ is a local path.
     if ($Path -match '^[\\/]{2}' -and $Path -notmatch '^[\\/]{2}[?.][\\/][A-Za-z]:')
     {
@@ -646,7 +651,7 @@ function Assert-NatAvailable
     }
 
     $clash = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-        Where-Object { $_.InterfaceAlias -notin $LabAdapterAliases -and (Test-CidrOverlap "$($_.IPAddress)/32" $NatPrefix) } |
+        Where-Object { $_.InterfaceAlias -ne $LabAdapterAlias -and (Test-CidrOverlap "$($_.IPAddress)/32" $NatPrefix) } |
         Select-Object -First 1
 
     if ($clash)
@@ -702,12 +707,10 @@ function Initialize-NetworkSwitch
         Write-Host "Virtual switch '$SwitchName' already exists." -ForegroundColor Yellow
     }
 
-    $adapterAlias = "vEthernet ($SwitchName)"
-
     $adapter = $null
     for ($i = 0; $i -lt 20; $i++)
     {
-        $adapter = Get-NetAdapter -Name $adapterAlias -ErrorAction SilentlyContinue
+        $adapter = Get-NetAdapter -Name $LabAdapterAlias -ErrorAction SilentlyContinue
         if ($adapter) { break }
         Start-Sleep -Seconds 1
     }
@@ -716,40 +719,40 @@ function Initialize-NetworkSwitch
     {
         if (-not $WhatIfPreference)
         {
-            throw "Adapter '$adapterAlias' did not appear after 20s, so the gateway IP $HostIPAddress/$PrefixLength cannot be assigned and VM guests would have no gateway."
+            throw "Adapter '$LabAdapterAlias' did not appear after 20s, so the gateway IP $HostIPAddress/$PrefixLength cannot be assigned and VM guests would have no gateway."
         }
     }
     else
     {
-        $ip = Get-NetIPAddress -InterfaceAlias $adapterAlias -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        $ip = Get-NetIPAddress -InterfaceAlias $LabAdapterAlias -AddressFamily IPv4 -ErrorAction SilentlyContinue |
             Where-Object { $_.IPAddress -eq $HostIPAddress }
 
         if ($ip -and $ip.PrefixLength -ne $PrefixLength)
         {
-            throw "'$adapterAlias' already has $HostIPAddress/$($ip.PrefixLength), not /$PrefixLength. Remove that address and run this again; VM guests would have no working gateway."
+            throw "'$LabAdapterAlias' already has $HostIPAddress/$($ip.PrefixLength), not /$PrefixLength. Remove that address and run this again; VM guests would have no working gateway."
         }
 
         if (-not $ip)
         {
-            if ($PSCmdlet.ShouldProcess($adapterAlias, "Assign Gateway IP $HostIPAddress/$PrefixLength"))
+            if ($PSCmdlet.ShouldProcess($LabAdapterAlias, "Assign Gateway IP $HostIPAddress/$PrefixLength"))
             {
-                Write-Host "Assigning IP $HostIPAddress to $adapterAlias (subnet $Subnet)..." -ForegroundColor Cyan
+                Write-Host "Assigning IP $HostIPAddress to $LabAdapterAlias (subnet $Subnet)..." -ForegroundColor Cyan
 
-                Get-NetIPAddress -InterfaceAlias $adapterAlias -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+                Get-NetIPAddress -InterfaceAlias $LabAdapterAlias -AddressFamily IPv4 -ErrorAction SilentlyContinue |
                     Where-Object { $_.IPAddress -notlike "169.254.*" } |
                     Remove-NetIPAddress -Confirm:$false -ErrorAction SilentlyContinue
 
                 try
                 {
                     New-NetIPAddress `
-                        -InterfaceAlias $adapterAlias `
+                        -InterfaceAlias $LabAdapterAlias `
                         -IPAddress $HostIPAddress `
                         -PrefixLength $PrefixLength `
                         -ErrorAction Stop | Out-Null
                 }
                 catch
                 {
-                    throw "Failed to assign $HostIPAddress/$PrefixLength to '$adapterAlias': $($_.Exception.Message) VM guests would have no gateway."
+                    throw "Failed to assign $HostIPAddress/$PrefixLength to '$LabAdapterAlias': $($_.Exception.Message) VM guests would have no gateway."
                 }
             }
         }
@@ -827,14 +830,14 @@ if (-not $currentVm)
     if ($PSCmdlet.ShouldProcess($Name, "Create ${VHDSizeGB}GB Dynamic VHD and Generation 2 VM"))
     {
         # Roll back only what this run created, so a retry starts clean.
-        $createdVhdPaths = @()
+        $createdVhdPaths = [System.Collections.Generic.List[string]]::new()
         $createdVm = $false
 
         try
         {
             Write-Host "Creating $VHDSizeGB GB Dynamic VHD..." -ForegroundColor Cyan
             New-VHD -Path $VHDPath -SizeBytes $VHDSize -Dynamic | Out-Null
-            $createdVhdPaths += $VHDPath
+            $createdVhdPaths.Add($VHDPath)
 
             Write-Host "Creating Generation 2 VM '$Name'..." -ForegroundColor Cyan
 
@@ -855,7 +858,7 @@ if (-not $currentVm)
 
             foreach ($dataVhdPath in $DataVHDPaths)
             {
-                $createdVhdPaths += $dataVhdPath
+                $createdVhdPaths.Add($dataVhdPath)
                 Add-LabDataDisk $dataVhdPath
             }
 
@@ -1047,7 +1050,7 @@ if ($applyIso)
     {
         if ($PSCmdlet.ShouldProcess($Name, "Add DVD drive with ISO '$IsoPath'"))
         {
-            $dvd = Add-VMDvdDrive -VM (Get-LabVM) -Path $IsoPath -Passthru
+            Add-VMDvdDrive -VM (Get-LabVM) -Path $IsoPath
         }
     }
     elseif ($dvd.Path -ne $IsoPath)
@@ -1241,22 +1244,20 @@ if ($Start)
                 Get-VMDvdDrive -VM (Get-LabVM) | Set-VMDvdDrive -Path $null
                 throw "The install did not finish within 30 minutes. The ISO was detached from '$Name', which may be half installed. Check it, then run this again with -Reinstall."
             }
-            else
-            {
-                Get-VMDvdDrive -VM (Get-LabVM) | ForEach-Object {
-                    if ($PSCmdlet.ShouldProcess($Name, "Detach the ISO"))
-                    {
-                        Set-VMDvdDrive -VMDvdDrive $_ -Path $null
-                    }
-                }
-                $bootDisk = Get-LabDiskDrive $VHDPath
-                if ($bootDisk -and $PSCmdlet.ShouldProcess($Name, "Set first boot device to the hard disk"))
+
+            Get-VMDvdDrive -VM (Get-LabVM) | ForEach-Object {
+                if ($PSCmdlet.ShouldProcess($Name, "Detach the ISO"))
                 {
-                    Set-VMFirmware -VM (Get-LabVM) -FirstBootDevice $bootDisk
+                    Set-VMDvdDrive -VMDvdDrive $_ -Path $null
                 }
-                Write-Host "Install finished. ISO detached. Starting VM '$Name' from disk..." -ForegroundColor Green
-                Start-VM -VM (Get-LabVM)
             }
+            $bootDisk = Get-LabDiskDrive $VHDPath
+            if ($bootDisk -and $PSCmdlet.ShouldProcess($Name, "Set first boot device to the hard disk"))
+            {
+                Set-VMFirmware -VM (Get-LabVM) -FirstBootDevice $bootDisk
+            }
+            Write-Host "Install finished. ISO detached. Starting VM '$Name' from disk..." -ForegroundColor Green
+            Start-VM -VM (Get-LabVM)
         }
     }
 }
