@@ -1,4 +1,4 @@
-# The dev shell installs this hook. `just pre-commit` runs it on every file.
+# The dev shell installs these hooks. `just pre-commit` runs the first on every file.
 assert_lefthook_installed: true
 
 pre-commit:
@@ -7,6 +7,8 @@ pre-commit:
       run: nix fmt -- --ci {staged_files}
     secrets:
       run: scripts/check-secrets.sh {staged_files}
-    eval:
-      glob: ["*.nix", "flake.lock", "keys/*.pub", "*.pem"]
-      run: nix flake check --no-build
+
+pre-push:
+  commands:
+    check:
+      run: nix flake check

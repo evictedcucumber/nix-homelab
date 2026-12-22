@@ -26,7 +26,7 @@ passwords.
 
 ## Build
 
-Enter the dev shell, which provides the tools and installs the Git pre-commit hook:
+Enter the dev shell, which provides the tools and installs the Git hooks:
 
 ```bash
 nix develop
