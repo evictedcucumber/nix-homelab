@@ -65,6 +65,7 @@ deploy-test host: _known-hosts-dir
 
 # Reboot the host, which also drops a deploy-test
 [arg("host", pattern="[a-z][a-z0-9-]*")]
+[confirm]
 reboot host: _known-hosts-dir
     address=$(scripts/deploy.sh address {{ host }}) && ssh -t $NIX_SSHOPTS -- "{{ ssh_user }}@$address" sudo systemctl reboot --when=+2s
 
@@ -234,7 +235,7 @@ _offer-reboot host:
     esac
     read -r -p "{{ host }} needs a reboot for its new kernel or initrd. Reboot now? [y/N] " answer || answer=n
     case "$answer" in
-        [yY] | [yY][eE][sS]) exec {{ just_executable() }} reboot {{ host }} ;;
+        [yY] | [yY][eE][sS]) exec {{ just_executable() }} --yes reboot {{ host }} ;;
         *) echo "Skipped. Run 'just reboot {{ host }}' when ready." ;;
     esac
 
