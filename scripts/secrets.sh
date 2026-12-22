@@ -179,7 +179,7 @@ case "$action" in
             yaml+=$(yaml_entry "login-password-$login" "$answer")$'\n'
         done
         tmp=$(mktemp "secrets/.$host.XXXXXX")
-        trap 'rm -f "$tmp"' EXIT
+        trap 'rm -f -- "$tmp"' EXIT
         printf %s "$yaml" | sops encrypt --filename-override "$file" --input-type yaml --output-type yaml /dev/stdin > "$tmp"
         mv -n "$tmp" "$file"
         [ ! -e "$tmp" ] || die "$file appeared meanwhile, so it was left alone"
@@ -247,9 +247,9 @@ case "$action" in
         restore() {
             [ -n "$succeeded" ] || {
                 cp "$backup" .sops.yaml
-                [ -z "$created" ] || rm -f "$key_file"
+                [ -z "$created" ] || rm -f -- "$key_file"
             }
-            rm -f "$backup" "$tmp"
+            rm -f -- "$backup" "$tmp"
         }
         cp .sops.yaml "$backup"
         trap restore EXIT
