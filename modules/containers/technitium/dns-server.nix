@@ -287,9 +287,9 @@ in
     environment = {
       DNS_SERVER_WEB_SERVICE_HTTP_PORT = toString webSettings.webServiceHttpPort;
       DNS_SERVER_WEB_SERVICE_HTTPS_PORT = toString webSettings.webServiceTlsPort;
-      DNS_SERVER_WEB_SERVICE_ENABLE_HTTPS = "true";
-      DNS_SERVER_WEB_SERVICE_USE_SELF_SIGNED_CERT = "true";
-      DNS_SERVER_WEB_SERVICE_HTTP_TO_TLS_REDIRECT = "true";
+      DNS_SERVER_WEB_SERVICE_ENABLE_HTTPS = settingValue webSettings.webServiceEnableTls;
+      DNS_SERVER_WEB_SERVICE_USE_SELF_SIGNED_CERT = settingValue webSettings.webServiceUseSelfSignedTlsCertificate;
+      DNS_SERVER_WEB_SERVICE_HTTP_TO_TLS_REDIRECT = settingValue webSettings.webServiceHttpToTlsRedirect;
       # For every TLS connection it makes or accepts, upstream and from clients alike.
       OPENSSL_CONF = "${../../nixos/openssl-pq.cnf}";
     };
@@ -322,7 +322,6 @@ in
       ExecStart = lib.mkForce (
         pkgs.writeShellScript "technitium-dns-server-start" ''
           set -eu
-          umask 077
           # Copies a secret with its trailing newline stripped, as editors and echo add one.
           # Without a readable password the server falls back to "admin", so stop instead.
           strip() {
