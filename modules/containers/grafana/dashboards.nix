@@ -15,7 +15,8 @@ let
       y,
       w ? 12,
       h ? 8,
-      exprs,
+      expr,
+      legendFormat,
       unit,
       description ? null,
       extra ? { },
@@ -36,11 +37,12 @@ let
             h
             ;
         };
-        targets = lib.imap0 (i: t: {
-          inherit datasource;
-          refId = lib.elemAt [ "A" "B" "C" ] i;
-          inherit (t) expr legendFormat;
-        }) exprs;
+        targets = [
+          {
+            inherit datasource expr legendFormat;
+            refId = "A";
+          }
+        ];
         fieldConfig = {
           defaults = {
             inherit unit;
@@ -73,8 +75,6 @@ let
       }
       // lib.optionalAttrs (description != null) { inherit description; }
     ) extra;
-
-  series = expr: legendFormat: { inherit expr legendFormat; };
 
   dashboard = uid: title: panels: {
     inherit uid title panels;
@@ -110,7 +110,8 @@ let
         title = "CPU";
         x = 0;
         y = 5;
-        exprs = [ (series cpu "cores used") ];
+        expr = cpu;
+        legendFormat = "cores used";
         unit = "none";
         description = "CPU cores' worth of time in use.";
       })
@@ -120,7 +121,8 @@ let
         title = "Memory";
         x = 12;
         y = 5;
-        exprs = [ (series memory "working set") ];
+        expr = memory;
+        legendFormat = "working set";
         unit = "bytes";
       })
       (panel {
@@ -129,7 +131,8 @@ let
         title = "Network received";
         x = 0;
         y = 13;
-        exprs = [ (series received "{{interface}}") ];
+        expr = received;
+        legendFormat = "{{interface}}";
         unit = "Bps";
       })
       (panel {
@@ -138,7 +141,8 @@ let
         title = "Network sent";
         x = 12;
         y = 13;
-        exprs = [ (series sent "{{interface}}") ];
+        expr = sent;
+        legendFormat = "{{interface}}";
         unit = "Bps";
       })
       (panel {
@@ -147,7 +151,8 @@ let
         title = "Disk read";
         x = 0;
         y = 21;
-        exprs = [ (series read "read") ];
+        expr = read;
+        legendFormat = "read";
         unit = "Bps";
       })
       (panel {
@@ -156,7 +161,8 @@ let
         title = "Disk write";
         x = 12;
         y = 21;
-        exprs = [ (series written "written") ];
+        expr = written;
+        legendFormat = "written";
         unit = "Bps";
       })
     ];
@@ -171,7 +177,8 @@ let
       y = 0;
       w = 24 - x;
       h = 5;
-      exprs = [ (series expr "") ];
+      inherit expr;
+      legendFormat = "";
       unit = "s";
     };
 
@@ -185,7 +192,8 @@ let
         y = 0;
         w = 4;
         h = 5;
-        exprs = [ (series "min(up)" "") ];
+        expr = "min(up)";
+        legendFormat = "";
         unit = "none";
         description = "UP when cAdvisor and Prometheus both answer their scrapes.";
         extra = {
