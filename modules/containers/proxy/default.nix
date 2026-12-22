@@ -6,6 +6,22 @@ let
   technitium = config.containers.technitium.localAddress;
   pocketId = config.containers.pocket-id.localAddress;
   grafana = config.containers.grafana.localAddress;
+  # A container with a Caddy of its own, which only has a certificate from its own CA.
+  tlsBackend = name: subdomain: address: ''
+    @${name} host ${subdomain}.${domain}
+    handle @${name} {
+      reverse_proxy https://${address}:8443 {
+        # Caddy sends an HTTPS upstream its own address as the Host by default.
+        header_up Host {host}
+        # Its Caddy only has a certificate of its own CA.
+        transport http {
+          tls_insecure_skip_verify
+          tls_curves x25519mlkem768
+          tls_server_name ${subdomain}.${domain}
+        }
+      }
+    }
+  '';
   dataDir = "/var/lib/proxy";
   certificateDir = "${dataDir}/tls";
   certificate = "${certificateDir}/certificate.pem";
@@ -118,34 +134,8 @@ in
               }
             }
 
-            @pocketid host id.${domain}
-            handle @pocketid {
-              reverse_proxy https://${pocketId}:8443 {
-                # Caddy sends an HTTPS upstream its own address as the Host by default.
-                header_up Host {host}
-                # Its Caddy only has a certificate of its own CA.
-                transport http {
-                  tls_insecure_skip_verify
-                  tls_curves x25519mlkem768
-                  tls_server_name id.${domain}
-                }
-              }
-            }
-
-            @grafana host grafana.${domain}
-            handle @grafana {
-              reverse_proxy https://${grafana}:8443 {
-                # Caddy sends an HTTPS upstream its own address as the Host by default.
-                header_up Host {host}
-                # Its Caddy only has a certificate of its own CA.
-                transport http {
-                  tls_insecure_skip_verify
-                  tls_curves x25519mlkem768
-                  tls_server_name grafana.${domain}
-                }
-              }
-            }
-
+            ${tlsBackend "pocketid" "id" pocketId}
+            ${tlsBackend "grafana" "grafana" grafana}
             handle {
               abort
             }
