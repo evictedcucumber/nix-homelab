@@ -48,4 +48,6 @@ The login users are listed in `modules/nixos/login-users.nix`. Home Manager mana
 for everyone in `home/common.nix`, and for one user in `home/<user>.nix`. A new user also
 needs an account in `modules/nixos/common.nix`.
 
-Hosts have no outbound access, so build on the control node and use `just deploy`.
+`dcyclops` reaches only a short allowlist of internet endpoints
+([Internet access](networking.md#internet-access)), so build on the control node and use
+`just deploy`.
