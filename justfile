@@ -98,7 +98,7 @@ vm action *args:
 signing-key:
     #!/usr/bin/env bash
     set -euo pipefail
-    key={{ signing_key }}
+    key={{ quote(signing_key) }}
     dir=$(dirname "$key")
     tmp=
     pub_tmp=
@@ -122,7 +122,7 @@ harden-keys:
     shopt -s nullglob
     admin=${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}
     hosts=${NIX_HOMELAB_HOST_KEYS:-$HOME/.config/nix-homelab/hosts}
-    signing={{ signing_key }}
+    signing={{ quote(signing_key) }}
     dirs=(~/.ssh ~/.ssh/known_hosts.d "$hosts")
     for f in "$admin" "$signing"; do
         if [ "$(dirname "$f")" = "$HOME" ]; then echo "Not changing $HOME itself, only $f" >&2; else dirs+=("$(dirname "$f")"); fi
@@ -179,7 +179,6 @@ clean:
 
 # Build the ISO, create the VM, start it, and drop its old pinned host key
 [arg("host", pattern="dcyclops|dev")]
-[private]
 _vm-create host *flags: (iso host iso_dir) _known-hosts-dir
     dir="{{ iso_dir }}"; dir="${dir:-$({{ downloads }})}" && {{ elevated }} "$(wslpath -wa scripts/hyper-v/create-nix-vm.ps1)" -VM {{ host }} -IsoPath "$(wslpath -wa "$dir/{{ host }}-nix-auto.iso")" -Start "${@:2}"
     @if [ "$1" != dev ]; then address=$(scripts/deploy.sh address "$1"); [ -n "$address" ]; rm -f -- ~/.ssh/known_hosts.d/"$address"; echo "{{ host }} has a new SSH host key, so it is no longer trusted and has no age key. Once it has booted, run 'just secrets-push {{ host }}' (compare the fingerprint on its console) and then 'just deploy {{ host }}'."; fi
@@ -187,13 +186,11 @@ _vm-create host *flags: (iso host iso_dir) _known-hosts-dir
 # Remove a VM and create it again from a fresh ISO; all its data is lost
 [arg("host", pattern="dcyclops|dev")]
 [confirm]
-[private]
 _vm-rebuild host: (_vm-create host "-Rebuild")
 
 # Remove a VM with its disks, ISO and result link
 [arg("host", pattern="dcyclops|dev")]
 [confirm]
-[private]
 _vm-destroy host:
     {{ elevated }} "$(wslpath -wa scripts/hyper-v/create-nix-vm.ps1)" -VM {{ host }} -Destroy
     dir="{{ iso_dir }}"; dir="${dir:-$({{ downloads }})}" && rm -f "$dir/{{ host }}-nix-auto.iso"
@@ -201,7 +198,6 @@ _vm-destroy host:
 
 # Trim a VM's file systems, then shut it down, shrink its VHDX files and start it again
 [arg("host", pattern="dcyclops")]
-[private]
 _vm-compact host: _known-hosts-dir
     @echo "Type {{ ssh_user }}'s sudo password on {{ host }}; nothing is shown while you do" >&2
     address=$(scripts/deploy.sh address {{ host }}) && ssh -t $NIX_SSHOPTS -- "{{ ssh_user }}@$address" sudo fstrim --all --verbose
@@ -209,25 +205,22 @@ _vm-compact host: _known-hosts-dir
 
 # Re-resolve and re-apply a VM's internet allowlist, without restarting or reinstalling it
 [arg("host", pattern="dcyclops")]
-[private]
 _vm-allowlist host:
     {{ elevated }} "$(wslpath -wa scripts/hyper-v/create-nix-vm.ps1)" -VM {{ host }} -Allowlist
 
 # Enabling must be repeated after a WSL restart
 [arg("action", pattern="enable|disable")]
-[private]
 _vm-forwarding action *flags:
     {{ elevated }} "$(wslpath -wa scripts/hyper-v/interface-forwarding.ps1)" -Action {{ capitalize(action) }} "${@:2}"
 
 # A switch can't activate a new kernel, initrd or kernel modules, so offer a reboot for those
 [arg("host", pattern="[a-z][a-z0-9-]*")]
-[private]
 _offer-reboot host:
     #!/usr/bin/env bash
     set -u
     address=$(scripts/deploy.sh address {{ host }}) || exit 0
     status=0
-    ssh -n $NIX_SSHOPTS "{{ ssh_user }}@$address" 'for p in initrd kernel kernel-modules; do [ "$(readlink /run/booted-system/$p)" = "$(readlink /run/current-system/$p)" ] || exit 10; done' || status=$?
+    ssh -n $NIX_SSHOPTS -- "{{ ssh_user }}@$address" 'for p in initrd kernel kernel-modules; do [ "$(readlink /run/booted-system/$p)" = "$(readlink /run/current-system/$p)" ] || exit 10; done' || status=$?
     case "$status" in
         0) exit 0 ;;
         10) ;;
@@ -239,6 +232,5 @@ _offer-reboot host:
         *) echo "Skipped. Run 'just reboot {{ host }}' when ready." ;;
     esac
 
-[private]
 _known-hosts-dir:
     @mkdir -p -m 700 ~/.ssh/known_hosts.d
