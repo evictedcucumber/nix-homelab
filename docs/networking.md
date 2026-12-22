@@ -14,7 +14,7 @@ If VM networking misbehaves with both in place, check `Get-NetNat` first. WSL ca
 clash with the NAT: if WSL picks a `172.16.x` subnet before the NAT and switch exist,
 `just vm create` stops. Free that subnet, such as by restarting WSL, then run it again.
 
-Run `just vm forwarding enable` to turn on forwarding for the lab switches and the WSL
+Run `just vm forwarding enable` to turn on forwarding for the lab switch and the WSL
 adapter (see its help for what it changes). Run it again after a WSL restart.
 
 ## Internet access
@@ -55,7 +55,3 @@ only its own host's names. Only clients that use Technitium for DNS can resolve 
 For Technitium's ports, DNS over HTTPS URL and certificate, see
 [Technitium DNS Server](containers.md#technitium-dns-server). The other containers resolve
 through it over DNS over TLS.
-
-A host sets only its network, as `lan.prefix = "172.16.1";`, and each container's module sets
-its last octet once, as `containers.<name>.lan.hostNumber`. Without a `lan.prefix`, the
-container has no address and nothing outside the host can reach the service.

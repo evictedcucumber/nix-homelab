@@ -13,8 +13,7 @@ the Windows PC, and need the control node described in [Machines](hosts.md#machi
 `modules/nixos/hyperv-lvm.nix` and `scripts/hyper-v/create-nix-vm.ps1`. All disks are
 dynamic VHDX files.
 
-**A reinstall or rebuild wipes every disk, including the media mirror.** A rebuild makes
-fresh disks.
+**A reinstall or rebuild wipes every disk, including the media mirror.**
 
 ## Files
 
@@ -32,17 +31,16 @@ only to its own VM.
 
 A deploy can't change a VM's disk layout, and disko only applies sizes at install. A VM
 installed before a layout change in `modules/nixos/hyperv-lvm.nix` must be reinstalled from
-a new ISO before its next deploy, or it won't find its disks on reboot. Reinstalling wipes
-the disk. Growing a volume can be done by hand on the host instead, for example
-`sudo lvextend -r -L 64G vg0/nix`.
+a new ISO before its next deploy, or it won't find its disks on reboot. Growing a volume can
+be done by hand on the host instead, for example `sudo lvextend -r -L 64G vg0/nix`.
 
 ## Rebuild, destroy and compact
 
 `just vm rebuild` and `destroy` delete the VM's data, so they ask you to confirm first.
-`compact`, `allowlist` and `forwarding` are described in the comments above the `_vm-*`
-recipes in the `justfile`: `allowlist` re-resolves the internet allowlist
-([Internet access](networking.md#internet-access)), and `forwarding` is in
-[networking.md](networking.md). After a reinstall,
+`compact` trims the VM's file systems, shuts it down, shrinks its VHDX files and starts it
+again. `allowlist` re-resolves the internet allowlist
+([Internet access](networking.md#internet-access)), and `forwarding enable` or `disable`
+is in [networking.md](networking.md). After a reinstall,
 [push the key before anything else](networking.md#ssh-host-keys). Extra flags after
 `just vm create <vm>` go to `scripts/hyper-v/create-nix-vm.ps1`; see
 `Get-Help scripts/hyper-v/create-nix-vm.ps1 -Full`.

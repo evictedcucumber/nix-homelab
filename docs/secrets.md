@@ -12,13 +12,11 @@ behaviour is in `just --list`; the steps are in [manual-setup.md](manual-setup.m
 | Grafana secret key | `secrets/<host>.yaml`, encrypted with sops | sops-nix decrypts it on the host, and a systemd credential carries it into the [container](containers.md#grafana) |
 
 Each host decrypts with its own age key in `/var/lib/sops-nix/key.txt`, so a reinstall
-doesn't change `.sops.yaml` or the secrets files. The control node keeps it in
-`~/.config/nix-homelab/hosts/<host>.age`, outside the repo and encrypted for the admin key.
-You edit with the admin age key in `~/.config/sops/age/keys.txt`, the first recipient in
-`.sops.yaml`. Without it nobody can edit the secrets, so back it up. Every age key is
-post-quantum (`age1pq1...`), and age refuses to mix them with classic recipients. The
-login password hashes are encrypted, but anyone with a copy of the file and an age key can
-try to guess them offline, so use long random passwords.
+doesn't change `.sops.yaml` or the secrets files. Where the keys live and how to back them
+up is in [Back these up](manual-setup.md#back-these-up). Every age key is post-quantum
+(`age1pq1...`), and age refuses to mix them with classic recipients. The login password
+hashes are encrypted, but anyone with a copy of the file and an age key can try to guess
+them offline, so use long random passwords.
 
 After a reinstall the new host has no age key, so its login passwords and its Technitium
 container wait until [you push the key](manual-setup.md#push-the-key-and-deploy). After a
@@ -39,24 +37,14 @@ The keys that unlock the file itself are in [Back these up](manual-setup.md#back
 | `technitium-sso-client-secret`, `grafana-sso-client-secret` | Each app's proof to Pocket ID that it's the registered client | No, both sides get it from this file | Any time: change it, deploy |
 | `grafana-secret-key` | Encrypts the secrets Grafana stores | No, the file is enough | Never: Grafana can't decrypt what it stored with the old one |
 
+The random values are at least 16 printable characters on one line, and 32 for
+`grafana-secret-key`. A host that already has a `secrets/<host>.yaml` needs any missing
+ones added before the deploy, or the build fails: `just secrets-generate <host>` adds a
+random value for each.
+
 You don't need to remember any of the "No" values, only to keep the file and the admin age
 key: losing the age key is what loses them. A reinstall wipes the hosts' data, so a "Never"
 key can take a new value then.
-
-## Pocket ID
-
-The keys are `pocket-id-encryption-key`, `pocket-id-api-key`, `technitium-sso-client-secret` and
-`grafana-sso-client-secret`: each a random string of at least 16 printable characters on one
-line. A host that already has a `secrets/<host>.yaml` needs any missing ones added before the
-deploy, or the build fails: `just secrets-generate <host>` adds a random value for each. Changing
-the encryption key of a running Pocket ID breaks its stored data, so set it once.
-
-## Grafana
-
-The key `grafana-secret-key` is a random string of at least 32 printable characters on one
-line. It encrypts the secrets Grafana stores, and Grafana has no way to rotate it, so set it
-once. `grafana-sso-client-secret` is under [Pocket ID](#pocket-id). A host that already has a
-`secrets/<host>.yaml` needs both added before the deploy: `just secrets-generate <host>` adds them.
 
 ## Cloudflare API token
 

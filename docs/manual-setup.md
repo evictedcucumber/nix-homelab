@@ -187,9 +187,7 @@ login passwords after the push.
 
 ### Install a VM
 
-Do this once per VM, on the Hyper-V PC, from NixOS-WSL. The ISO installs the SSH key from
-`modules/nixos/common.nix`, but no login passwords: a fresh VM has none, even at the console,
-until you [push the key](#push-the-key-and-deploy). Do [Service secrets](#service-secrets)
+Do this once per VM, on the Hyper-V PC, from NixOS-WSL. Do [Service secrets](#service-secrets)
 and the [host age key](#host-age-key) first, and commit them.
 
 1. **On:** control node (NixOS-WSL), then Windows. Build the ISO, then create and start the
@@ -220,7 +218,8 @@ for when a reinstall is needed.
 **On:** control node, except the fingerprint check, which is on the host console. Pushing
 or deploying to `dcyclops` needs NixOS-WSL.
 
-A new install doesn't have the key, so push it after every install, including
+A new install has the SSH key from `modules/nixos/common.nix` but no age key, so no login
+passwords, even at the console. Push the age key after every install, including
 `just vm rebuild`, and before any deploy, reboot or compact, which refuse a host whose SSH
 key isn't pinned:
 
@@ -233,14 +232,10 @@ It shows the host's SSH key fingerprint. On the host console, run
 key. It then installs the age key at `/var/lib/sops-nix/key.txt` on the host as `captain`,
 with no sudo password, which sets the login passwords.
 
-If the host already has an age key, push refuses. A fresh install with no login password
-yet needs a reinstall (`just vm rebuild dcyclops`) from an ISO built after the
-[host age key](#host-age-key). Otherwise remove `/var/lib/sops-nix/key.txt` on the host with
-`sudo`, then push again.
+If the host already has an age key, push refuses and says what to do.
 
-If a host's SSH key is unknown, push it first. If it changed after a reinstall, delete
-`~/.ssh/known_hosts.d/<address>` first (`scripts/deploy.sh address <host>` prints the
-address), then push again.
+If the host's SSH key changed after a reinstall, delete `~/.ssh/known_hosts.d/<address>`
+(`scripts/deploy.sh address <host>` prints the address), then push again.
 
 Then deploy:
 

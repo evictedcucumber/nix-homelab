@@ -18,9 +18,11 @@ option descriptions in `modules/containers/framework/*.nix`.
    belong to the new one.
 3. Add the directory to the imports in `modules/containers/default.nix`.
 4. To reach it from the host's network, list its `lan.ports` and set `lan.hostNumber`, an
-   unused last octet other than the host's (`2`) and the gateway's (`1`). The host only
-   forwards to it from the ranges in `modules/nixos/lan-sources.nix`, and can't reach the container through that address,
-   so use its `10.233.0.x` one.
+   unused last octet other than the host's (`2`) and the gateway's (`1`). Its address is the
+   host's `lan.prefix` plus that octet, and without a `lan.prefix` nothing outside the host
+   can reach it. The host only forwards to it from the ranges in
+   `modules/nixos/lan-sources.nix`, and can't reach the container through that address, so
+   use its `10.233.0.x` one.
 5. If its web interface needs a username, make it `lifepod`.
 
 ```nix
